@@ -1,0 +1,9 @@
+node_modules/
+.deps/
+__pycache__/
+checks/
+survey.png
+.netlify/
+web-build/
+.env
+.env.*

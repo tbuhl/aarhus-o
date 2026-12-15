@@ -1,0 +1,131 @@
+// A shared flood fill gives every opponent a walkable route back to the
+// player. Edges are cached separately from the distances and checked against
+// the same wall, furniture and height tests as player movement.
+export function routes(valid,player){
+ const dock=player.z>1050
+ const width=dock?202:1210,height=dock?202:1340
+ const ox=dock?-690:-633,oz=dock?1189:-530
+ const size=width*height
+ const floor=new Float32Array(size).fill(-2),ways=new Uint8Array(size),ready=new Uint8Array(size)
+ const dist=new Int32Array(size),seen=new Uint32Array(size),queue=new Int32Array(size)
+ const steps=[1,width,-1,-width,1+width,width-1,-1-width,1-width]
+ const x=k=>ox+k%width,z=k=>oz+Math.floor(k/width)
+ const index=(X,Z)=>Math.round(X)-ox+(Math.round(Z)-oz)*width
+ let tick=0,origin=-1,count=0
+ function base(k){
+   if(k<0||k>=size||k%width===0||k%width===width-1)return -1
+   if(floor[k]!==-2)return floor[k]
+   const X=x(k),Z=z(k)
+   return floor[k]=valid(X,Z)?valid.floor(X,Z):-1
+ }
+ const opposite=[2,3,0,1,6,7,4,5]
+ function links(k){
+   if(ready[k])return ways[k]
+   const X=x(k),Z=z(k),y=base(k)
+   if(y<0)return 0
+   let bits=0
+   for(let j=0;j<8;j++){
+     const n=k+steps[j],h=base(n)
+     if(h<0||Math.abs(y-h)>.62)continue
+     if(ready[n]){
+       if(ways[n]&(1<<opposite[j]))bits|=1<<j
+       continue
+     }
+     const dx=x(n)-X,dz=z(n)-Z
+     if(!valid(X+dx*.5,Z+dz*.5)||!valid(X+dx*.25,Z+dz*.25)||!valid(X+dx*.75,Z+dz*.75))continue
+     bits|=1<<j
+   }
+   ready[k]=1;ways[k]=bits
+   return bits
+ }
+ // A rounded prop corner may just graze a sampled link. Retire that
+ // edge for everyone and walk back to the last known clear junction.
+ function blocked(bot,bots){
+   const k=bot.prev,n=bot.node
+   if(k==null||k<0||n<0||k===n)return
+   const j=steps.indexOf(n-k)
+   if(j<0)return
+   ways[k]&=~(1<<j);ways[n]&=~(1<<opposite[j])
+   bot.node=k;bot.prev=-1
+   origin=-1
+   update(false,bots)
+ }
+ function nearest(X,Z,y,max=4,reachable=false){
+   let best=-1,score=Infinity,home=index(X,Z)
+   for(let j=-max;j<=max;j++)for(let i=-max;i<=max;i++){
+     const k=home+i+j*width
+     if(reachable&&seen[k]!==tick)continue
+     const dx=x(k)-X,dz=z(k)-Z,v=dx*dx+dz*dz
+     if(v>=score||base(k)<0||Math.abs(base(k)-y)>1.45)continue
+     best=k;score=v
+   }
+   return best
+ }
+ function update(initial=false,bots=[]){
+   const start=nearest(player.x,player.z,player.y)
+   if(start<0||(!initial&&start===origin))return
+   origin=start;tick++;count=1;queue[0]=start;dist[start]=0;seen[start]=tick
+   let radius=initial?238:60
+   for(const b of bots)radius=Math.max(radius,b.mesh.position.distanceTo(b.goal)+Math.hypot(b.mesh.position.x-player.x,b.mesh.position.z-player.z)+70)
+   const R=radius*radius
+   for(let i=0;i<count;i++){
+     const k=queue[i]
+     if((x(k)-player.x)**2+(z(k)-player.z)**2>R)continue
+     const bits=links(k)
+     for(let j=0;j<8;j++)if(bits&(1<<j)){
+       const n=k+steps[j]
+       if(seen[n]===tick)continue
+       seen[n]=tick;dist[n]=dist[k]+1;queue[count++]=n
+     }
+   }
+ }
+ function sites(number){
+   update(true)
+   const candidates=[],points=[]
+   for(let i=0;i<count;i++){
+     const k=queue[i],X=x(k),Z=z(k),d=Math.hypot(X-player.x,Z-player.z)
+     if(d<28||d>199.95||(!dock&&valid.building(X,Z)))continue
+     if(!valid(X-.36,Z)||!valid(X+.36,Z)||!valid(X,Z-.36)||!valid(X,Z+.36))continue
+     candidates.push(k)
+   }
+   // Sample three distance bands. Randomly rotate the sector ordering so
+   // the distribution is independent of the direction the player faces.
+   const phase=Math.random()*Math.PI*2
+   for(let i=0;i<number;i++){
+     let pick=null,score=-Infinity
+     const angle=phase+i*2.399963,range=[50,113,177][i%3]
+     for(let j=0;j<360&&candidates.length;j++){
+       const k=candidates[Math.floor(Math.random()*candidates.length)]
+       const X=x(k),Z=z(k),dx=X-player.x,dz=Z-player.z
+       let sep=60
+       for(const p of points)sep=Math.min(sep,Math.hypot(p.x-X,p.z-Z))
+       if(sep<5)continue
+       const v=sep*.68+18*Math.cos(Math.atan2(dz,dx)-angle)-.26*Math.abs(Math.hypot(dx,dz)-range)+Math.random()*9
+       if(v>score){pick={x:X,y:base(k),z:Z,k};score=v}
+     }
+     if(!pick)break
+     points.push(pick)
+   }
+   return points
+ }
+ function next(bot){
+   const p=bot.mesh.position
+   let k=bot.node
+   if(seen[k]!==tick||Math.hypot(x(k)-p.x,z(k)-p.z)>1.62)k=nearest(p.x,p.z,p.y,2,true)
+   if(k<0)return false
+   if(Math.hypot(x(k)-p.x,z(k)-p.z)>.0001){
+     bot.node=k;bot.goal.set(x(k),base(k),z(k));return true
+   }
+   const bits=links(k)
+   let pick=k,cost=Infinity
+   for(let j=0;j<8;j++)if(bits&(1<<j)){
+     const n=k+steps[j]
+     if(seen[n]!==tick||dist[n]>=dist[k])continue
+     const v=Math.hypot(x(n)-player.x,z(n)-player.z)+Math.random()*.61
+     if(v<cost){cost=v;pick=n}
+   }
+   bot.prev=k;bot.node=pick;bot.goal.set(x(pick),base(pick),z(pick))
+   return pick!==k
+ }
+ return {sites,update,next,blocked}
+}

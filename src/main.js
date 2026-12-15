@@ -1,0 +1,167 @@
+import * as T from 'three'
+import world from '../data/world.json'
+import files from 'game-files'
+import {scene,vec} from './geometry.js'
+import {lightWorld,harbor} from './materials.js'
+import {interiors} from './interiors.js'
+import {terrain,architecture} from './city.js'
+import {details} from './harbour.js'
+import {street} from './street.js'
+import {landmarks} from './landmarks.js'
+import {vehicles} from './vehicles.js'
+import {smallDetails} from './smallDetails.js'
+import {sounds} from './sound.js'
+import {preferences,settings} from './settings.js'
+import {instruments,places,el} from './ui.js'
+import {focusPass} from './focus.js'
+import {match} from './match.js'
+import {play} from './play.js'
+import {navigation} from './physics.js'
+
+async function start(){
+ const canvas=el('view'),renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
+ const cfg=preferences()
+ const camera=new T.PerspectiveCamera(cfg.fov,innerWidth/innerHeight,.115,3700)
+ renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.04
+ function resize(){
+   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
+   renderer.setPixelRatio(Math.min(Math.min(1.5,devicePixelRatio)*cfg.resolution/100,4096/innerWidth));renderer.setSize(innerWidth,innerHeight)
+ }
+ resize();addEventListener('resize',resize)
+ const updateShadow=await lightWorld(renderer,files)
+ await document.fonts.ready
+ terrain(world);architecture(world);const treeLOD=details(world);const bicycles=street(world)
+ const clocks=landmarks(world)
+ const cabins=vehicles(world)
+ smallDetails(world)
+ const furniture=interiors(world)
+ const water=harbor(),drawWorld=focusPass()
+ const player={x:0,z:0,h:0,p:0,y:0,vy:0}
+ const keys=new Set(),valid=navigation(world,bicycles,cabins,furniture),rad=Math.PI/180
+ let vx=0,vz=0,steps=0,motion=0,travel=0
+ const audio=sounds(cfg)
+ let game
+ function pause(){game?.pause();keys.clear();vx=vz=motion=0}
+ let scale=cfg.resolution
+ const prefs=settings(cfg,()=>{audio.volume();if(scale!==cfg.resolution){scale=cfg.resolution;resize()}},pause)
+ function teleport(x,z,yaw,pitch){
+   if(!valid(x,z))return false
+   game?.pause()
+   Object.assign(player,{x,z,h:yaw*rad,p:pitch*rad,y:valid.floor(x,z),vy:0,grounded:true});vx=vz=motion=steps=0
+   return true
+ }
+ teleport(...places[0].slice(1))
+ const ui=instruments(world,player,valid,teleport,pause)
+ const playing=()=>el('map').hidden&&el('settings').hidden&&el('inventory').hidden&&el('matchMenu').hidden
+ game=play({renderer,stop:pause,world,valid,places,water,player,camera,cfg,keys,audio,canvas,playing})
+ const round=match({game,valid,player,audio,canvas,trace:game.trace,stop:pause})
+ game.onSegment(round.intercept)
+ prefs.refresh()
+ const look=(dx,dy,mouse=true)=>{
+    const sensitivity=.0023*(mouse?cfg.sensitivity/100:1)/game.zoom()
+    player.h+=dx*sensitivity;player.p=T.MathUtils.clamp(player.p-dy*sensitivity*(mouse&&cfg.invert?-1:1),-1.47,1.51)
+ }
+ canvas.addEventListener('click',()=>{
+   canvas.focus()
+   if(!document.pointerLockElement)canvas.requestPointerLock?.()?.catch(()=>{})
+ })
+ document.addEventListener('pointerlockchange',()=>el('look').hidden=!!document.pointerLockElement)
+ document.addEventListener('mousemove',e=>{if(playing()&&(document.pointerLockElement===canvas||e.buttons===1&&e.target===canvas))look(e.movementX,e.movementY)})
+ addEventListener('blur',pause)
+ addEventListener('keyup',e=>keys.delete(e.code))
+ addEventListener('keydown',e=>{
+   if(prefs.handle(e)||e.metaKey||e.altKey)return
+   const b=cfg.bindings
+   if(!el('matchMenu').hidden){
+     if(!e.repeat&&(e.code==='Escape'||e.code===b.mode)){e.preventDefault();round.close()}
+     return
+   }
+   if(playing()&&e.code===b.mode){e.preventDefault();if(!e.repeat)round.show();return}
+   if(!el('inventory').hidden){
+     if(e.code===b.inventory||e.code==='Tab'||e.code==='Escape'){
+       e.preventDefault();if(!e.repeat)game.bag.toggle(false)
+     }
+     return
+   }
+   if(el('map').hidden&&(e.code===b.inventory||e.code==='Tab')){
+     e.preventDefault();if(!e.repeat)game.bag.toggle(true);return
+   }
+   if(round.status.live&&(e.code===b.map||e.code===b.reset)){e.preventDefault();return}
+   if(e.code===b.map&&!e.repeat){e.preventDefault();ui.toggle();return}
+   if(!el('map').hidden){if(e.code==='Escape')ui.toggle(false);return}
+   if(Object.values(b).includes(e.code))e.preventDefault()
+   if(e.repeat)return
+   if(e.code===b.settings){prefs.toggle(true);return}
+   if(e.code===b.jump&&player.grounded){player.vy=4.84;player.grounded=false}
+   if(e.code===b.hud)el('hud').hidden=!el('hud').hidden
+   if(e.code===b.sound){cfg.muted=!cfg.muted;prefs.save()}
+   if(e.code===b.reset)teleport(...places[0].slice(1))
+   if(e.code===b.fullscreen){
+     if(document.fullscreenElement)document.exitFullscreen()
+     else document.documentElement.requestFullscreen().catch(()=>{})
+   }
+   game.press(e.code)
+   keys.add(e.code)
+ })
+ function advance(dt){
+   if(!player.grounded){
+     player.y+=player.vy*dt-4.905*dt*dt;player.vy-=9.81*dt
+     const above=valid.ceiling(player.x,player.z,player.y)
+     if(player.y+1.94>above){player.y=above-1.94;player.vy=Math.min(0,player.vy)}
+     const floor=valid.floor(player.x,player.z,player.y)
+     if(player.y<=floor){player.y=floor;player.vy=0;player.grounded=true}
+   }
+   const key=k=>Number(keys.has(cfg.bindings[k]))
+   look((key('lookRight')-key('lookLeft'))*740*dt,(key('lookDown')-key('lookUp'))*590*dt,false)
+   let x=key('right')-key('left'),z=key('back')-key('forward')
+   const altRun=cfg.bindings.run==='ShiftLeft'&&!Object.values(cfg.bindings).includes('ShiftRight')&&keys.has('ShiftRight')
+   const speed=(key('run')||altRun?5.95:1.88)/Math.max(1,Math.hypot(x,z))
+   const sn=Math.sin(player.h),cs=Math.cos(player.h),k=1-Math.exp((player.grounded?-14:-3.2)*dt)
+   vx+=((x*cs-z*sn)*speed-vx)*k;vz+=((x*sn+z*cs)*speed-vz)*k
+   const n=Math.max(1,Math.ceil(Math.hypot(vx,vz)*dt/.09))
+   const a=player.x,b=player.z
+   for(let i=0;i<n;i++){
+     const X=player.x+vx*dt/n,Z=player.z+vz*dt/n
+     const maxY=player.y+(player.grounded?.085:0)
+     if(valid(X,Z,maxY)){player.x=X;player.z=Z}
+     else if(valid(X,player.z,maxY))player.x=X
+     else if(valid(player.x,Z,maxY))player.z=Z
+     const next=valid.floor(player.x,player.z,player.y)
+     if(player.grounded&&Math.abs(player.y-next)<.09)player.y=next
+     else if(player.y>next)player.grounded=false
+   }
+   const real=Math.hypot(player.x-a,player.z-b)/dt
+   motion+=(real-motion)*k;steps+=motion*dt*(motion>3?1.95:3.58)
+   travel+=real*dt
+   return real
+ }
+ let last=0,frame=0,lastUi=0
+ function tick(t){
+   const dt=T.MathUtils.clamp((t-last)/1000,.001,.083);last=t
+   if(playing()){
+     const speed=advance(dt)
+     player.motion=speed
+     audio.update(travel,speed,valid(player.x+12,player.z)&&valid(player.x-12,player.z)?.38:1,!player.grounded)
+     const bob=player.grounded?Math.min(1,motion*.48)*.024*cfg.bob/100:0
+     camera.position.set(player.x,1.72+player.y+Math.sin(steps*2)*bob,player.z)
+     camera.rotation.set(Math.min(1.54,player.p+game.state.lift),-player.h+game.state.drift,Math.sin(steps)*bob*.11,'YXZ')
+     game.update(dt);round.update(dt)
+     const zoom=game.viewZoom()
+     const target=game.state.aim>.01?2*Math.atan(Math.tan(cfg.fov*rad*.5)/zoom)/rad:keys.has(cfg.bindings.focus)?cfg.fov*.34:cfg.fov+(motion>3?5:0)
+     clocks()
+     camera.fov+=(target-camera.fov)*(1-Math.exp(-(zoom>1.01?25:10)*dt));camera.updateProjectionMatrix()
+     water.material.uniforms.time.value=t*.00058
+     treeLOD(camera.position)
+     updateShadow(camera.position)
+     drawWorld(renderer,camera,game.state)
+     game.draw(renderer,motion,steps)
+     if(t-lastUi>25){ui.update(speed,t);lastUi=t}
+     if(!frame++)el('loading').hidden=true
+   }
+   requestAnimationFrame(tick)
+ }
+ if(location.hash==='#test')window.testWorld={player,valid,teleport,places,renderer,advance,keys,scene,camera,cfg,world,game,round}
+ requestAnimationFrame(tick)
+}
+start().catch(e=>{console.error(e);el('loading').querySelector('span').textContent='Unable to load Aarhus Ø. '+e.message})
+
