@@ -61,7 +61,7 @@ try{
      round.update(.1)
    }
    for(let i=0;i<12;i++)round.update(.1)
-   return {air:player.air,landed:player.grounded&&valid(player.x,player.z)&&!valid.building(player.x,player.z),
+   return {air:player.air,landed:player.swimming?valid.swim.open(player.x,player.z):player.grounded&&(player.rooftop?player.y===valid.roofs.height(player.x,player.z):valid(player.x,player.z)&&!valid.building(player.x,player.z)),
      bots:round.bots.filter(b=>!!b.flight).length,x:player.x,z:player.z}
  })
  console.log('Landing',landing)
@@ -121,7 +121,11 @@ try{
      await round.start()
      for(const b of round.bots)b.wait=1000
      for(let i=0;i<375;i++)round.update(.1)
-     if(testWorld.player.air||!testWorld.player.grounded||round.bots.some(b=>b.flight))throw Error('Automatic descent failed')
+     const {player:p,valid}=testWorld
+     const landed=p.swimming?valid.swim.open(p.x,p.z):p.grounded&&(p.rooftop?valid.roofs.height(p.x,p.z)===p.y:valid(p.x,p.z))
+     const airborne=round.bots.filter(b=>b.flight).length
+     console.log('Automatic landing',p.x,p.z,p.swimming?'water':p.rooftop?'roof':'ground')
+     if(p.air||!landed||airborne)throw Error('Automatic descent failed '+JSON.stringify([p.x,p.y,p.z,p.air,p.swimming,p.grounded,airborne]))
      const {end}=round.status.zone
      const far=places.slice(0,10).find(([,x,z])=>Math.hypot(x-end.x,z-end.z)>500)
      teleport(...far.slice(1))

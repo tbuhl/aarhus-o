@@ -1,3 +1,4 @@
+import {roofing} from './roofs.js'
 import * as T from 'three'
 import {Batch,box,post,metal,panel,opaque,vec,rod,rand,pick,angle,at,edges,dist,scene,tau,flush} from './geometry.js'
 import {surface,facade,groundShade} from './materials.js'
@@ -107,8 +108,8 @@ function balcony(pt,r,L,y,width,glazing,ice=false,long=false){
  if(long)for(let x=-L/2+.09;x<L/2;x+=2.75)box(u(x,-width+.045),y+.59,.04,1.05,.043,r,0xc0c6c8,metal,undefined,false)
 }
 export function architecture(w){
- const roof=new Batch(surface('concrete_wall_004',0x726f68))
- const snow=new Batch(new T.MeshStandardMaterial({color:0xf4f5f4,roughness:.7,side:T.DoubleSide}))
+ const roof=new Batch(roofing())
+ const snow=new Batch(roofing(true))
  const walls={}
  function get(style){return walls[style]??=new Batch(facade(style))}
  for(const [idx,[style,name,floor,levels]] of w.blocks.entries()){ 
@@ -191,7 +192,8 @@ export function architecture(w){
       section(p,u.map(v=>base+(h-base)*(v-Math.min(...u))/(Math.max(...u)-Math.min(...u))))
     }
  }
- for(const batch of [...Object.values(walls),roof,snow])batch.finish()
+ for(const batch of Object.values(walls))batch.finish()
+ for(const batch of [roof,snow])batch.finish().userData.roof=true
  flush()
 }
 

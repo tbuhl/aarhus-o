@@ -19,7 +19,7 @@ try{
      let speed=0
      for(let i=0;i<60*n;i++){
        speed=advance(1/60)
-       if(!valid(player.x,player.z))throw Error('Left walkable surface')
+       if(!valid(player.x,player.z)&&!valid.swim.entry(player.x,player.z)&&!player.swimming)throw Error('Left walkable surface')
      }
      keys.clear()
      return {speed,distance:Math.hypot(x-player.x,z-player.z),pos:{...player}}
@@ -35,7 +35,7 @@ try{
  assert(Math.abs(report.walking.speed-1.88)<.01)
  assert(Math.abs(report.running.speed-5.95)<.01)
  assert(report.running.pos.x>389&&report.running.pos.z<65)
- assert(report.edge.speed<.01&&report.edge.pos.x<529)
+ assert(report.edge.speed>3&&report.edge.pos.swimming&&report.edge.pos.x>529)
  assert(!report.outside.includes(true))
  assert(report.lighthouse)
  await page.keyboard.down('w')

@@ -55,7 +55,6 @@ function thumbnails(renderer,models){
 export function inventory({renderer,models,state,player,loot,pickup,switchTo,swapPrimaries,equip,discard,canvas,heal,care,pause}){
  const thumbs=thumbnails(renderer,models)
  const menu=el('inventory')
- let recapture=false
  const level=o=>o?tier(o.id):0
  function meter(n){return '<div class="meter"><i style="width:'+Math.min(100,n*100)+'%"></i></div>'}
  function row(dest,o,detail,buttons=[],title='',progress=null){
@@ -168,17 +167,17 @@ export function inventory({renderer,models,state,player,loot,pickup,switchTo,swa
    }
  }
  function toggle(show=menu.hidden){
+   if(show===!menu.hidden)return
    pause();menu.hidden=!show
    if(show){
-     recapture=document.pointerLockElement===canvas
      document.exitPointerLock?.();el('invFeedback').textContent='';render();el('invClose').focus()
    }else{
      canvas.focus()
-     if(recapture)canvas.requestPointerLock?.()?.catch(()=>{})
+     if(document.pointerLockElement!==canvas)canvas.requestPointerLock?.()?.catch(()=>{})
    }
  }
  el('swapPrimaries').onclick=()=>{swapPrimaries();render()}
  el('invClose').onclick=()=>toggle(false)
  el('packButton').onclick=()=>toggle(true)
- return {toggle,render}
+ return {toggle,render,thumbnail:id=>thumbs[id]}
 }

@@ -55,10 +55,24 @@ function freight(length,index){
    const y=(j%3===0?0:j%3===1?H:H*2)+(random()-.5)*random()**2*114
    rect(random()<.5?'#512c208c':'#dfad7844',W*random(),y,1+random()*7,2+random()**3*26)
  }
+ // Reserve a strip of the atlas for the walkable corrugated top.
+ // Side lettering and the door hardware stay on the vertical faces.
+ rect(paint,624,H,W-624,H)
+ for(let i=0;i<ribs;i++){
+   const w=(W-660)/ribs,x=642+i*w
+   const stripe=g.createLinearGradient(x,0,x+w,0)
+   for(const [u,col] of [[0,'#0001'],[.11,'#0001'],[.2,'#0006'],[.29,'#0001'],[.67,'#fff1'],[.76,'#fff5'],[.85,'#0001'],[1,'#0001']])stripe.addColorStop(u,col)
+   rect(stripe,x,H+41,w+1,H-82)
+ }
+ for(let i=0;i<4500;i++){
+   const x=626+random()*(W-632),y=H+random()*H
+   rect(random()<.5?'#38180433':'#fff3',x,y,1+random()*4,1+random()**8*37)
+ }
  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;map.anisotropy=6
  const m=new T.MeshStandardMaterial({map,metalness:.18,roughness:.7})
  const body=new T.BoxGeometry(1,1,1),uv=body.attributes.uv
  for(let j=0;j<uv.count;j++){
+   if(j>=8&&j<12){uv.setXY(j,(628+(W-632)*uv.getX(j))/W,.495*uv.getY(j)+.002);continue}
    const end=j<8
    uv.setXY(j,end?(uv.getX(j)*616+2)/W:uv.getX(j),.495*uv.getY(j)+(end?.002:.503))
  }

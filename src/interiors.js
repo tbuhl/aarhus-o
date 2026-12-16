@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {Batch,box,post,metal,opaque,flush,at,edges} from './geometry.js'
+import {dockCentre,dockAngle} from './physics.js'
 import {surface} from './materials.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 
@@ -78,7 +79,7 @@ export function interiors(w){
    const frame=style==='white'?0x566268:charcoal
    for(const [k,ring] of rings.entries())edges(ring,(a,b,L,r,j)=>{
      const u=(x,z=0)=>at(a,r,x,z)
-     const door=k===0&&room.doors.find(d=>d[0]===j)
+     const door=room.doors.find(d=>d[0]===j&&(d[6]||0)===k)
      const segment=(lo,hi)=>{
        const length=hi-lo
        if(length<.015)return
@@ -138,6 +139,10 @@ export function interiors(w){
      box(at([x,z],a,.84,.32),base+1.77,.25,.07,.45,a,pine)
    }
    for(const [X,Z,r,type] of room.slots){
+     if(dock){
+       const x=X-dockCentre[0],z=Z-dockCentre[1],c=Math.cos(dockAngle),s=Math.sin(dockAngle)
+       if(Math.min(Math.abs(x*c+z*s),Math.abs(z*c-x*s))<3.7)continue
+     }
      const p=(u,v)=>at([X,Z],r,u,v)
      const b=(x,y,z,W,H,D,c,m=(c===oak||c===pine)?ash:opaque,g)=>box(p(x,z),base+y,W,H,D,r,c,m,g,false)
      const solid=(x,z,W,D,height)=>{

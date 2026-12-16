@@ -11,12 +11,14 @@ export function routes(valid,player){
  const steps=[1,width,-1,-width,1+width,width-1,-1-width,1-width]
  const x=k=>ox+k%width,z=k=>oz+Math.floor(k/width)
  const index=(X,Z)=>Math.round(X)-ox+(Math.round(Z)-oz)*width
+ let walk=valid,nodes
+ const retired=new Map()
  let tick=0,origin=-1,count=0,island=false
  function base(k){
    if(k<0||k>=size||k%width===0||k%width===width-1)return -1
    if(floor[k]!==-2)return floor[k]
    const X=x(k),Z=z(k)
-   return floor[k]=valid(X,Z)?valid.floor(X,Z):-1
+   return floor[k]=walk(X,Z)?valid.floor(X,Z):-1
  }
  const opposite=[2,3,0,1,6,7,4,5]
  function links(k){
@@ -32,7 +34,7 @@ export function routes(valid,player){
        continue
      }
      const dx=x(n)-X,dz=z(n)-Z
-     if(!valid(X+dx*.5,Z+dz*.5)||!valid(X+dx*.25,Z+dz*.25)||!valid(X+dx*.75,Z+dz*.75))continue
+     if(!walk(X+dx*.5,Z+dz*.5)||!walk(X+dx*.25,Z+dz*.25)||!walk(X+dx*.75,Z+dz*.75))continue
      bits|=1<<j
    }
    ready[k]=1;ways[k]=bits
@@ -45,6 +47,7 @@ export function routes(valid,player){
    if(k==null||k<0||n<0||k===n)return
    const j=steps.indexOf(n-k)
    if(j<0)return
+   if(island)for(const id of [k,n])if(!retired.has(id))retired.set(id,ways[id])
    ways[k]&=~(1<<j);ways[n]&=~(1<<opposite[j])
    bot.node=k;bot.prev=-1
    origin=-1
@@ -61,8 +64,15 @@ export function routes(valid,player){
    }
    return best
  }
+ // Opponents approach climbable cargo from the ground. Keep the actual
+ // player position for visibility and distance checks.
+ function approach(here,reachable=false){
+   const {x,z,y}=here
+   const onProp=!dock&&y>1.45&&!here.rooftop&&!here.air&&valid.floor(x,z,y)===y
+   return nearest(x,z,onProp?0:y,4,reachable)
+ }
  function update(initial=false,bots=[]){
-   const start=nearest(player.x,player.z,player.y)
+   const start=approach(player)
    if(start<0||(!initial&&start===origin))return
    origin=start;tick++;count=1;queue[0]=start;dist[start]=0;seen[start]=tick
    let radius=initial?238:60
@@ -112,6 +122,7 @@ export function routes(valid,player){
  // slices so the match menu can paint progress on the first visit.
  async function prepare(progress){
    if(island)return
+   walk=valid.islandSampler()
    const start=index(367,88)
    tick++;count=1;queue[0]=start;seen[start]=tick
    let stamp=performance.now()
@@ -128,16 +139,17 @@ export function routes(valid,player){
        stamp=performance.now()
      }
    }
+   walk=valid
+   nodes=queue.slice(0,count)
    island=true
  }
  // A sparse list of outdoor sites on the same connected graph as the
  // final circle. Check overhead clearance lazily when aiming for a site.
  let pads
- function landing(X,Z,clear){
+ function landing(X,Z,clear,allowed){
    if(!pads){
      pads=[]
-     for(let i=0;i<count;i++){
-       const k=queue[i]
+     for(const k of nodes){
        if(k%3||z(k)%3||base(k)!==0||valid.building(x(k),z(k)))continue
        if(steps.every(s=>seen[k+s]===tick&&base(k+s)===0))pads.push({x:x(k),z:z(k)})
      }
@@ -145,33 +157,40 @@ export function routes(valid,player){
    let best=Infinity,spot
    for(const p of pads){
      const d=(X-p.x)**2+(Z-p.z)**2
-     if(d<best&&p.clear!==false){best=d;spot=p}
+     if(d<best&&p.clear!==false&&(!allowed||allowed(p))){best=d;spot=p}
    }
    if(!spot)return null
    spot.clear??=clear(spot)
-   return spot.clear?spot:landing(X,Z,clear)
+   return spot.clear?spot:landing(X,Z,clear,allowed)
  }
- function battle(n,here,openSky){
+ function battle(n,here,openSky,circleRandom,spawnRandom){
+   // Previous rounds may have retired links and reordered the BFS queue.
+   for(const [k,bits] of retired)ways[k]=bits
+   retired.clear()
+   if(tick>1){
+     tick++
+     for(const k of nodes)seen[k]=tick
+   }
    // A clear patch around the last point gives room for the final steps.
-   function draw(radius){
+   function draw(radius,random){
      for(let i=0;i<2000;i++){
-       const k=queue[Math.floor(Math.random()*count)],X=x(k),Z=z(k)
+       const k=nodes[Math.floor(random()*nodes.length)],X=x(k),Z=z(k)
        if(base(k)!==0||valid.building(X,Z))continue
        if(steps.every(s=>seen[k+s*radius]===tick&&base(k+s*radius)===0))return k
      }
      throw Error('No open island position found')
    }
-   const end=draw(2)
+   const end=draw(2,circleRandom)
    Object.assign(player,{x:x(end),z:z(end),y:0})
    update(true)
    const points=[]
    for(let i=0;i<10000&&points.length<n;i++){
-     const k=draw(1),X=x(k),Z=z(k)
-     if(Math.hypot(X-here.x,Z-here.z)<40||points.some(p=>(p.x-X)**2+(p.z-Z)**2<23**2))continue
+     const k=draw(1,spawnRandom),X=x(k),Z=z(k)
+     if(points.some(p=>(p.x-X)**2+(p.z-Z)**2<23**2))continue
      if(openSky&&!openSky(X,Z))continue
      points.push({k,x:X,z:Z,y:0})
    }
-   return {points,end:{...player},connected:nearest(here.x,here.z,here.y,4,true)>=0}
+   return {points,end:{...player},connected:approach(here,true)>=0}
  }
  // Short searches reuse the island collision graph and return actual
  // waypoints. Never move a character directly across a wall to recover.

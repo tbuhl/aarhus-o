@@ -4,14 +4,23 @@ export const dockCentre=[-589.31,1289.62],dockAngle=-.294,deckY=6.9,plazaY=.26
 export const dockPoint=(u,v)=>at(dockCentre,dockAngle,u,v)
 export const dockMap=r=>[[-r,-r],[r,-r],[r,r],[-r,r]].map(([u,v])=>dockPoint(u,v))
 export const stairRun=16.8,stairWidth=17,outer=53,inner=44.2,plaza=78
-export const tower=[...dockPoint(48,40),343.15,0]
-export const approach=[...dockPoint(-74,72),29,15]
+export const tower=[...dockPoint(0,49),-16.845,0]
+export const approach=[...dockPoint(-74,72),29,2]
 const C=Math.cos(dockAngle),S=Math.sin(dockAngle)
 function dockFloor(x,z,y){
  const a=x-dockCentre[0],b=z-dockCentre[1]
  const u=Math.abs(a*C+b*S),v=Math.abs(b*C-a*S)
  const r=Math.max(u,v),along=Math.min(u,v)
- if(r>plaza-.34)return Infinity
+ if(r>plaza-.53)return Infinity
+ if(y>=deckY-1.6&&r<=inner+.32){
+   if(r>inner-.32&&along>3.1)return Infinity
+   // The central timber ramp rises to a reading platform. Keep its sides
+   // solid so the lower library and the arcade remain separate floors.
+   const localZ=b*C-a*S
+   if(u<=5.4&&localZ>=-12&&localZ<=12)
+     return deckY+Math.min(3,(12-localZ)/6)
+   return deckY
+ }
  if(r<37.13){
    if(r>36.44&&along>.85)return Infinity
    return plazaY
@@ -53,6 +62,7 @@ export function navigation(w,bicycles,cabins,furniture){
    }
  }
  const rows=new Map(),props=new Map()
+ const cell=(x,z)=>Math.floor(z)*4096+Math.floor(x/8)
  for(const ring of w.nav[0])edges(ring,([x,z],[a,b])=>{
    for(let j=Math.floor(Math.min(z,b));j<=Math.floor(Math.max(z,b));j++){
      if(!rows.has(j))rows.set(j,[])
@@ -60,12 +70,14 @@ export function navigation(w,bicycles,cabins,furniture){
    }
  })
  // XZ sections of low solids, inflated by the player's 26 cm foot radius.
- function solid([x,z],r,width,depth,height,radius=.26){
+ function solid([x,z],r,width,depth,height,radius=.26,deck=false){
    const d=Math.hypot(width,depth)*.5+radius
-   const item={x,z,c:Math.cos(r),s:Math.sin(r),w:width/2,d:depth/2,height,rr:radius*radius}
+   const item={x,z,deck,c:Math.cos(r),s:Math.sin(r),w:width/2,d:depth/2,height,rr:radius*radius}
    for(let j=Math.floor(z-d);j<=Math.floor(z+d);j++){
-     if(!props.has(j))props.set(j,[])
-     props.get(j).push(item)
+     for(let k=cell(x-d,j);k<=cell(x+d,j);k++){
+       if(!props.has(k))props.set(k,[])
+       props.get(k).push(item)
+     }
    }
  }
  for(const [x,z,r,length,d,type] of w.yard)solid([x,z],r,length,d,[2.6,1.12,1.88][type])
@@ -112,8 +124,11 @@ export function navigation(w,bicycles,cabins,furniture){
  })
  function floor(x,z,y){
    let h=z>1050?dockFloor(x,z,y):building(x,z)?.078:0
-   for(const o of props.get(Math.floor(z))||[]){
-     if(o.height<=h)continue
+   return raised(x,z,h,z>1050&&h>=deckY)
+ }
+ function raised(x,z,h,upper){
+   for(const o of props.get(cell(x,z))||[]){
+     if(o.deck!==upper||o.height<=h)continue
      const a=x-o.x,b=z-o.z
      const dx=Math.max(0,Math.abs(a*o.c+b*o.s)-o.w),dz=Math.max(0,Math.abs(b*o.c-a*o.s)-o.d)
      if(dx*dx+dz*dz<o.rr)h=o.height
@@ -131,8 +146,52 @@ export function navigation(w,bicycles,cabins,furniture){
    }
    return inside
  }
+ // Graph links sample a fixed quarter-metre grid. Cache the shoreline
+ // intersections for each sampled row only during the island flood fill.
+ // Both indoor (.078 m) and outdoor floors pass the .079 m step test.
+ valid.islandSampler=()=>{
+   const lines=new Map()
+   return (x,z)=>{
+     let cuts=lines.get(z)
+     if(!cuts){
+       cuts=[]
+       for(const [a,b,c,d] of rows.get(Math.floor(z))||[]){
+         if((b>z)!==(d>z))cuts.push(a+(z-b)*(c-a)/(d-b))
+       }
+       cuts.sort((a,b)=>a-b)
+       lines.set(z,cuts)
+     }
+     let i=0
+     while(i<cuts.length&&x>=cuts[i])i++
+     return (cuts.length-i)%2===1&&raised(x,z,0,false)<=.079+.0001
+   }
+ }
+ // The floor query expands solids by the foot radius for side collisions.
+ // A mantle needs room for both feet on the actual, unexpanded top.
+ valid.support=(x,z,y)=>{
+   for(const o of props.get(cell(x,z))||[]){
+     if(o.height!==y)continue
+     const a=x-o.x,b=z-o.z
+     if(Math.abs(a*o.c+b*o.s)+.21<o.w&&Math.abs(b*o.c-a*o.s)+.21<o.d)return true
+   }
+   return false
+ }
+ valid.court=(x,z)=>{
+   for(const o of indoor.get(Math.floor(z))||[]){
+     if(o.rings.length<2||x<o.min||x>o.max)continue
+     for(const ring of o.rings.slice(1)){
+       let inside=false
+       for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+         const [a,b]=ring[i],[c,d]=ring[j]
+         if((b>z)!==(d>z)&&x<a+(z-b)*(c-a)/(d-b))inside=!inside
+       }
+       if(inside)return w.blocks[o.i][1]
+     }
+   }
+ }
  valid.building=building
  valid.ceiling=(x,z,y)=>{
+   if(z>1050&&y>=deckY-1.6)return 16.5
    const here=building(x,z)
    if(!here)return Infinity
    for(const [,,width,X,Z,r] of here.room.doors){

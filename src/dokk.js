@@ -105,28 +105,35 @@ export function dokk1(w){
  const lights=new T.MeshStandardMaterial({emissive:0xffeece,emissiveIntensity:1})
  const ring=dockMap(outer)
  paving.top([dockMap(plaza)],plazaY,3.8)
- granite.top([ring],deckY,3.2)
+ granite.top([ring,dockMap(inner).reverse()],deckY,3.2)
  soffit.top([ring],deckY-1.08,4)
  edges(dockMap(plaza),(a,b,L)=>cement.wall(a,b,-2,plazaY,plazaY,L/3,3))
  // Recessed entrance level, two storeys of blue curtain wall and mullions.
  function glazing(poly,lo,hi,spacing){
    edges(poly,(a,b,L,r,i)=>{
      const n=Math.max(1,Math.round(L/spacing))
-     blue.wall(a,b,lo,hi,hi,n,hi-lo)
+     const mid=L/2
+     // Open the centre bays onto the public gallery. The two levels share
+     // a facade, with continuous glass above the entrance transom.
+     const edge=x=>at(a,r,x)
+     const left=mid-2*L/n,right=mid+2*L/n
+     blue.wall(a,edge(left),lo,hi,hi,n/2-2,hi-lo)
+     blue.wall(edge(right),b,lo,hi,hi,n/2-2,hi-lo)
+     blue.wall(edge(left),edge(right),lo+3.45,hi,hi,4,hi-lo)
      for(let j=0;j<n;j++){
+       const low=Math.abs(j-n/2)<2?lo+3.45:lo
        const p=at(a,r,j*L/n,-.09)
-       box(p,(lo+hi)/2,.077,hi-lo,.19,r,steel,metal)
-       if(j%5===1)box(at(p,r,.04,-.04),(lo+hi)/2,.16,hi-lo,.16,r,aluminium,metal)
+       box(p,(low+hi)/2,.077,hi-low,.19,r,steel,metal)
+       if(j%5===1)box(at(p,r,.04,-.04),(low+hi)/2,.16,hi-low,.16,r,aluminium,metal)
      }
-     if(hi>10){
-       for(const y of [lo+.21,lo+2.86,lo+4.42,lo+4.75,hi-.22])box(at(a,r,L/2,-.11),y,L,.085,.136,r,steel,metal)
-       label(at(a,r,L*.5,-.35),r)
-       for(let j=-1;j<=1;j++){
-         const p=at(a,r,L*.5+j*1.52,-.28)
-         box(p,lo+1.3,1.46,2.6,.15,r,0x26373e,metal)
-         for(const s of [-1,1])post(at(p,r,s*.61,-.106),lo+.8,lo+1.68,.026,aluminium)
-       }
+     for(const y of [lo+3.45,lo+4.42,lo+4.75,hi-.22])box(at(a,r,mid,-.11),y,L,.085,.136,r,steel,metal)
+     label(at(a,r,mid,-.35),r)
+     for(const x of [left,right]){
+       box(edge(x),lo+1.75,.24,3.5,.52,r,steel,metal)
+       box(at(a,r,x,-.28),lo+1.75,.08,3.5,.09,r,0x71ffe4,lamp)
      }
+     box(edge(mid),lo+3.36,right-left,.18,.55,r,steel,metal)
+     box(edge(mid),lo+.012,right-left,.024,2.4,r,0x323d40)
    })
  }
  // Ground floor, glazing and entry gaps supplied by interiors().

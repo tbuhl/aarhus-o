@@ -208,12 +208,12 @@ export function runners(){
  })
  const zero=new T.Vector2()
  const sunAngle=Math.atan2(sunDir.x,sunDir.z)
- return function create(index){
+ return function create(index,random=Math.random){
    const mesh=templates[Math.max(0,index)%templates.length].clone()
    const body=mesh.getObjectByName('hips'),chest=mesh.getObjectByName('chest'),head=mesh.getObjectByName('head')
    const feet=[-1,1].map(s=>['leg','shin','boot'].map(n=>mesh.getObjectByName(n+s)))
-   const scale=index<0?1.062:.965+Math.random()*.073
-   body.scale.set(index<0?1:scale*(.92+Math.random()*.14),scale,scale)
+   const scale=index<0?1.062:.965+random()*.073
+   body.scale.set(index<0?1:scale*(.92+random()*.14),scale,scale)
    const blob=new T.Mesh(shadow,contact)
    blob.position.y=.075;blob.scale.setScalar(scale);mesh.add(blob)
    const prints=[new T.Vector2(),new T.Vector2()]

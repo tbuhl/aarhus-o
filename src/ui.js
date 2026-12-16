@@ -3,7 +3,7 @@ import {edges,dist} from './geometry.js'
 export const el=id=>document.getElementById(id)
 export const places=[
  ['Isbjerget',367,88,43,-6],['Lighthouse',465,-30,31,34],['AARhus',317,345,336,15],['Havnebadet',55,135,55,8],['Nicolinehus',-121,22,125,7],['Marina',29,-160,301,4],['Sejlsportscenter',102,-480,155,8],['Pier 2',-360,400,61,5]
- ,['Kampanilen',170,85,143,39],['Dokk1 viewpoint',-506,778,189,1],['Dokk1 plaza',...approach],['Dokk1 walkway',...tower]
+ ,['Kampanilen',170,85,143,39],['Dokk1 viewpoint',-506,778,189,1],['Dokk1 · Training',...approach],['Dokk1 · Library',...tower]
 ]
 function marker(c,x,z,h,s){
  c.save();c.translate(x,z);c.scale(s,s);c.rotate(h)
@@ -24,6 +24,7 @@ export function instruments(w,player,valid,teleport,pause,getZone){
      if(edge){c.lineWidth=1.1;c.strokeStyle=edge;c.stroke()}
    }
  }
+ c.save();c.setLineDash([6,5]);fill(w.swimLimit,'#1a455380','#7bbfc8');c.restore()
  fill(w.shore,'#1f333c')
  fill([...w.islands,...w.bath,...w.piers,...w.bridges,[dockMap(plaza)]],'#617373','#b7c3b9')
  fill([[dockMap(outer)]],'#9caaa8')
@@ -66,6 +67,24 @@ export function instruments(w,player,valid,teleport,pause,getZone){
    c.beginPath();c.arc(a,b,mini?9:16,0,Math.PI*2);c.fill();c.stroke()
    c.restore()
  }
+ function zipPins(ctx,X,Z,k,mini=false){
+   ctx.save()
+   ctx.lineCap=ctx.lineJoin='round'
+   for(const {base,top} of w.linesToRoof){
+     const x=X+k*base.x,z=Z+k*base.z
+     if(mini&&Math.hypot(x,z)>200)continue
+     ctx.strokeStyle='#6bffe3';ctx.lineWidth=mini?3:5
+     ctx.beginPath();ctx.moveTo(x,z);ctx.lineTo(X+k*top.x,Z+k*top.z);ctx.stroke()
+     ctx.save();ctx.translate(x,z)
+     if(mini)ctx.scale(.58,.58)
+     ctx.fillStyle='#103036';ctx.lineWidth=4
+     ctx.beginPath();ctx.arc(0,0,22,0,Math.PI*2);ctx.fill();ctx.stroke()
+     ctx.beginPath()
+     for(const y of [-3,8]){ctx.moveTo(-10,y);ctx.lineTo(0,y-8);ctx.lineTo(10,y)}
+     ctx.stroke();ctx.restore()
+   }
+   ctx.restore()
+ }
  function island(z){
    const k=1800/1540,X=900+30*k,Z=900-130*k,c=chart
    c.drawImage(base,(ox-800)*scale,(oz-640)*scale,1540*scale,1540*scale,0,0,1800,1800)
@@ -89,6 +108,7 @@ export function instruments(w,player,valid,teleport,pause,getZone){
      if(site){c.beginPath();c.arc(X+site.x*k,Z+site.z*k,23,0,2*Math.PI);c.stroke()}
      c.restore()
    }
+   zipPins(c,X,Z,k)
    marker(c,X+player.x*k,Z+player.z*k,player.h,2.38)
    el('zoneDetails').textContent='Phase '+z.phase+' / 6   ·   '+Math.round(Math.hypot(z.end.x-player.x,z.end.z-player.z))+' m to finish'
  }
@@ -106,6 +126,7 @@ export function instruments(w,player,valid,teleport,pause,getZone){
      c.strokeStyle='#ffcf61';c.lineWidth=3;c.stroke()
      c.fillStyle='#ffcf61';c.font='38px Title';c.fillText(String(i+1).padStart(2,'0'),X,Y+13)
    })
+   zipPins(c,ox*k,oz*k,k)
    const px=(player.x+ox)*k,pz=(player.z+oz)*k
    c.beginPath();c.arc(px,pz,42,0,Math.PI*2);c.strokeStyle='#ffffff';c.lineWidth=4;c.stroke()
    marker(c,px,pz,player.h,1.95)
@@ -127,6 +148,7 @@ export function instruments(w,player,valid,teleport,pause,getZone){
      const zone=getZone()
      el('zoneLegend').hidden=!zone;map.classList.toggle('inMatch',!!zone)
      el('mapHelp').textContent=zone?'Match paused. Stay inside the blue circle as it shrinks toward the green point.':'Choose a landmark or click a walkable spot to move there.'
+     el('mapHelp').textContent+=zone?' Teal chevrons mark zip lines.':' Click a teal chevron to visit a zip line.'
      if(zone)island(zone)
      else overview()
    }
@@ -140,6 +162,13 @@ export function instruments(w,player,valid,teleport,pause,getZone){
  el('chart').onclick=e=>{
    if(getZone())return
    const rect=e.target.getBoundingClientRect(),x=(e.clientX-rect.left)*extent/rect.width-ox,z=(e.clientY-rect.top)*extent/rect.height-oz
+   const line=w.linesToRoof.find(({base})=>Math.hypot(base.x-x,base.z-z)<28)
+   if(line){
+     const {base,yaw}=line
+     if(!teleport(base.x-1.72*Math.sin(yaw),base.z+1.72*Math.cos(yaw),yaw*180/Math.PI,19))
+       teleport(base.x,base.z,yaw*180/Math.PI,19)
+     toggle(false);return
+   }
    const i=places.findIndex(([,a,b])=>Math.hypot(a-x,b-z)<30)
    if(i>=0)jump(i)
    else if(valid(x,z)){teleport(x,z,player.h*180/Math.PI,0);toggle(false)}
@@ -158,6 +187,8 @@ export function instruments(w,player,valid,teleport,pause,getZone){
      const k=scale*340/430
      rings(radar,zone,-x*k,-z*k,k,true)
    }
+   const k=scale*340/430
+   zipPins(radar,-x*k,-z*k,k,true)
    radar.save();radar.rotate(h);radar.fillStyle='#ffdf8233';radar.beginPath();radar.moveTo(0,0);radar.arc(0,0,130,-2.16,-.98);radar.fill();radar.restore()
    radar.lineWidth=5;radar.strokeStyle='#e9f4f3c9';radar.stroke(new Path2D('M155 0 A155 155 0 1 1 -155 0 A155 155 0 1 1 155 0'))
    marker(radar,0,0,h,1.94);radar.fillStyle='white';radar.font='bold 27px Barlow';radar.textAlign='center';radar.shadowColor='black';radar.shadowBlur=5;radar.fillText('N',0,-119);radar.restore()
@@ -184,7 +215,7 @@ export function instruments(w,player,valid,teleport,pause,getZone){
    if(t-lastPlaceCheck<120)return
    lastPlaceCheck=t
    el('speed').textContent=((player.air==='plane'?84.14:player.air?-player.vy:speed)*3.6).toFixed(1)+' KM/H'
-   el('gait').textContent=player.air?player.air.toUpperCase():player.crossing&&!player.crossing.jumping?'VAULTING':!player.grounded?'JUMPING':player.crouched?'CROUCHED':speed>3.1?'RUNNING':speed>.12?'WALKING':'ON FOOT'
+   el('gait').textContent=player.swimming?'SWIMMING':player.air?player.air.toUpperCase():player.crossing?.zip?'ZIP LINE':player.crossing?.climb?'CLIMBING':player.crossing&&!player.crossing.jumping?'VAULTING':!player.grounded?'JUMPING':player.crouched?'CROUCHED':speed>3.1?'RUNNING':speed>.12?'WALKING':'ON FOOT'
    let name='Aarhus Ø',min=Infinity
    for(const [street,p] of w.streets)edges(p,(a,b,len)=>{
      let u=Math.min(1,Math.max(0,((x-a[0])*(b[0]-a[0])+(z-a[1])*(b[1]-a[1]))/(len*len)))
@@ -195,8 +226,8 @@ export function instruments(w,player,valid,teleport,pause,getZone){
    for(const [label,a,b] of [...places,['Navitas',-516,714],['Z-huset',187,-208],['SHiP',150,-290],['Bassin 7',125,180],['Pakhusene',277,-91],['Lighthouse',490,-80],['Isbjerget',380,3],['AARhus',279,215]]){
      const d=dist([x,z],[a,b]);if(d<min){min=d;name=label}
    }
-   const inside=valid.building(x,z)
-   el('place').textContent=player.air?'Aarhus Ø':inside?((w.blocks[inside.i]?.[1]||((z>1050)?'Dokk1':'Aarhus Ø'))+' · Ground floor'):z>1050?(player.y>=6.8?'Dokk1 walkway':'Dokk1 plaza'):name
+   const inside=valid.building(x,z),court=valid.court(x,z)
+   el('place').textContent=z>1050&&player.y>=6.8?(inside?'Dokk1 · Library':'Dokk1 · Gallery'):player.swimming?'Aarhus Harbour':player.air?'Aarhus Ø':player.rooftop?((w.blocks[inside?.i]?.[1]||name)+' · Rooftop'):court?court+' · Courtyard':inside?((w.blocks[inside.i]?.[1]||((z>1050)?'Dokk1':'Aarhus Ø'))+' · Ground floor'):z>1050?(player.y>=6.8?'Dokk1 walkway':'Dokk1 plaza'):name
  }
  return {toggle,update}
 }

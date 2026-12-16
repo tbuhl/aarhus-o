@@ -1,6 +1,9 @@
+import {spatialAudio} from './spatial.js'
+
 // Wind, harbour wash and shoe impacts are synthesized locally after a user gesture.
 export function sounds(cfg){
- let ctx,master,noise,wind,surf,motor,lastStep=0,airborne=false
+ let ctx,master,spatial,noise,wind,surf,motor,lastStep=0,airborne=false
+ const active=new Set()
  const level=()=>cfg.muted||document.hidden?0:cfg.volume*.0077
  function init(){
    if(!window.AudioContext)return
@@ -10,6 +13,7 @@ export function sounds(cfg){
    const limiter=ctx.createDynamicsCompressor()
    limiter.threshold.value=-14;limiter.ratio.value=5;limiter.attack.value=.003;limiter.release.value=.19
    master.connect(limiter);limiter.connect(ctx.destination)
+   spatial=spatialAudio(ctx,master,cfg)
    noise=ctx.createBuffer(1,ctx.sampleRate*5,ctx.sampleRate)
    const values=noise.getChannelData(0)
    for(let j=0;j<values.length;j++)values[j]=Math.random()*2-1
@@ -46,16 +50,18 @@ export function sounds(cfg){
      src.buffer=noise;src.connect(filter);filter.connect(gain)
      src.start(t,Math.random()*3)
    }
+   active.add(src)
+   src.onended=()=>{active.delete(src);src.disconnect()}
    gain.gain.setValueAtTime(.0001,t)
    gain.gain.exponentialRampToValueAtTime(Math.max(.0002,amp),t+.004)
    gain.gain.exponentialRampToValueAtTime(.0001,t+length)
    gain.connect(stereo);stereo.connect(master);src.stop(t+length+.01)
  }
- let alternate=1,lastRemote=-1,lastStride=-1
+ let alternate=1
  function update(distance,speed,near,inAir,indoors,air){
    if(!ctx||ctx.state!=='running')return
    const t=ctx.currentTime
-   motor.gain.setTargetAtTime(air==='plane'?.046:0,t,.16)
+   motor.gain.setTargetAtTime(air==='plane'?.046:air==='zip'?.017:0,t,.16)
    wind.setTargetAtTime(air?(air==='freefall'?1.04:.46):(.086+.024*Math.sin(t*.92)+speed*.005)*(indoors?.27:1),t,.32)
    surf.setTargetAtTime((.027+.009*Math.sin(t*1.76)+.007*Math.cos(t*2.7))*near*(indoors?.16:1),t,.21)
    if(inAir){airborne=true;lastStep=distance;return}
@@ -78,29 +84,30 @@ export function sounds(cfg){
    if(!ctx||ctx.state!=='running'||cfg.muted||document.hidden)return
    const t=ctx.currentTime
    const amp=1/(1+distance*.082)
+   if(type==='chime'){
+     voice(t,880,.13,.19,0,878);voice(t+.065,1320,.092,.31,0,1316)
+     return
+   }
+   if(type==='splash'||type==='stroke'){
+     const a=type==='splash'?.65:.16
+     voice(t,410,a,.41,0);voice(t+.048,2200,a*.48,.6,pan)
+     for(let i=0;i<5;i++)voice(t+.037*i,210+Math.random()*240,a*.075,.13,Math.random()-.5,680+Math.random()*370)
+     return
+   }
+   if(type==='clip'){
+     voice(t,2350,.33,.13,0);voice(t+.035,770,.096,.21,0,410,'triangle')
+     voice(t+.055,3200,.24,.1,0)
+     return
+   }
    if(type==='exit'||type==='canopy'){
      voice(t,550,.85,.58,0);voice(t+.035,2400,.25,.6,0)
      if(type==='canopy')voice(t,118,.2,.39,0,43)
      return
    }
-   if(type==='glass'){
-     voice(t,6800,.48*amp,.19,pan)
-     for(let i=0;i<8;i++){
-       const hz=1700+Math.random()*4900
-       voice(t+i*.039*Math.random(),hz,.051*amp,.13+.24*Math.random(),pan,hz*.982)
-     }
-     return
-   }
    if(type==='stride'){
-     if(t-lastStride<.085)return
-     lastStride=t
      voice(t,350,.48*amp,.143,pan)
      voice(t+.029,1560,.09*amp,.12,pan)
-   }else if(type==='shot'||type==='remote'){
-     if(type==='remote'){
-       if(t-lastRemote<.05)return
-       lastRemote=t
-     }
+   }else if(type==='shot'){
      const color=(1.15-.27*strength)*(.96+Math.random()*.08)
      voice(t,4700*color/(1+distance*.023),.46*amp,.074,pan)
      voice(t,165*color,.233*amp,.18,pan,48)
@@ -123,8 +130,8 @@ export function sounds(cfg){
        voice(t+.127,739.99,.1,.46,.15,739.99)
      }
    }else if(type==='hurt'){
-     voice(t,375,.74,.24,0)
-     voice(t,124,.19,.27,0,42)
+     voice(t,375,.74*strength,.24,0)
+     voice(t,124,.19*strength,.27,0,42)
    }else if(type==='reload'){
      voice(t,1990,.21,.08,.23)
      voice(t+.11,810,.25,.115,.22)
@@ -138,5 +145,21 @@ export function sounds(cfg){
      voice(t+.07,3430,.11,.053,.18)
    }
  }
- return {update,volume,fx}
+ function at(type,point,strength){
+   if(ctx?.state==='running')spatial?.play(type,point,strength)
+ }
+ function demo(x,z){
+   init()
+   if(!spatial)return 'Audio unavailable in this browser.'
+   if(cfg.muted||!cfg.volume||!cfg.stepsVolume)return 'Unmute and raise master and footstep volume to test.'
+   spatial.demo(x,z)
+ }
+ function silence(){
+   airborne=false
+   spatial?.silence()
+   for(const src of active){src.stop();src.disconnect()}
+   active.clear()
+   if(motor)motor.gain.setTargetAtTime(0,ctx.currentTime,.04)
+ }
+ return {update,volume,fx,at,demo,silence,get active(){return active.size+(spatial?.active||0)},listen:(camera,trace)=>spatial?.listen(camera,trace)}
 }

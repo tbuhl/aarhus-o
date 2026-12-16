@@ -1,3 +1,4 @@
+import {ride} from './zip.js'
 import {MathUtils} from 'three'
 
 // Only a broken lower pane can authorize crossing the wall strip in the
@@ -37,6 +38,30 @@ export function traversal(p,valid,game,audio){
    }
    return best
  }
+ // Wide surfaces are destinations, not gaps to clear. Find the first
+ // accessible ledge, then check support, head clearance and the approach.
+ function mantle(jumping,midair=false){
+   const dx=Math.sin(p.h),dz=-Math.cos(p.h)
+   const range=midair?.73:jumping?.94:1.23
+   let edge=0,high=p.y
+   for(let j=1;j<=48;j++){
+     const span=j*.06,x=p.x+dx*span,z=p.z+dz*span,y=valid.floor(x,z,p.y)
+     if(!Number.isFinite(y)||y-p.y>2.65||!valid(x,z,Math.max(y,p.y),1.35))return
+     if(y>p.y+.16){
+       if(!edge)edge=span
+       high=Math.max(high,y)
+     }else if(edge||span>range)return
+     if(!edge||y!==high||!valid.support(x,z,y))continue
+     // A normal jump still clears small props. Vault can also pull up
+     // onto shorter crates and car bonnets.
+     if(jumping&&y-p.y<=1.17)return
+     if(y-p.y<.53)return
+     for(let t=0;t<=span+.04;t+=.06){
+       if(valid.ceiling(p.x+dx*t,p.z+dz*t,p.y)<high+1.97)return
+     }
+     return {x,z,y,edge,span,climb:true,high:y+.12}
+   }
+ }
  function obstacle(){
    const dx=Math.sin(p.h),dz=-Math.cos(p.h)
    let high=p.y,found=false,clear=0
@@ -55,17 +80,30 @@ export function traversal(p,valid,game,audio){
  }
  function begin(jumping,midair=false){
    if(p.crossing||p.air||(!midair&&!p.grounded))return false
-   const plan=windowPath(jumping)||(!jumping&&obstacle())
+   if(p.rooftop)return false
+   const plan=windowPath(jumping)||mantle(jumping,midair)||(!jumping&&obstacle())
    if(!plan)return false
    game.pause();game.recovery.cancel()
-   p.crossing={...plan,jumping,time:0,duration:(jumping?.29:.44)+plan.span*.132,x0:p.x,z0:p.z,y0:p.y}
+   p.crossing={...plan,jumping,time:0,duration:plan.climb?.48+.18*(plan.y-p.y)+.08*plan.span:(jumping?.29:.44)+plan.span*.132,x0:p.x,z0:p.z,y0:p.y}
    p.grounded=false;p.vy=0
    audio.fx('stride',1,0,0)
    return true
  }
  function update(dt){
    const o=p.crossing
+   if(o.zip){ride(p,dt,audio);return}
    const t=Math.min(1,(o.time+=dt)/o.duration)
+   if(o.climb){
+     // Move into reach, lift against the edge, then shift weight onto the top.
+     const reach=Math.max(0,o.edge-.065)/o.span
+     const f=reach*MathUtils.smoothstep(t,0,.35)+(1-reach)*MathUtils.smoothstep(t,.68,1)
+     const lift=.48*MathUtils.smoothstep(t,0,.34)+.52*MathUtils.smoothstep(t,.32,.69)
+     p.x=MathUtils.lerp(o.x0,o.x,f);p.z=MathUtils.lerp(o.z0,o.z,f)
+     p.y=MathUtils.lerp(o.y0,o.high,lift)-.12*MathUtils.smoothstep(t,.84,1)
+     p.tuck=MathUtils.smoothstep(t,0,.36)*(1-MathUtils.smoothstep(t,.68,1))
+     if(t===1)Object.assign(p,{x:o.x,z:o.z,y:o.y,crossing:null,grounded:true,tuck:0})
+     return
+   }
    const f=t*t*(3-2*t)
    // Reach clearance earlier when starting right against a sill.
    const up=o.opening?Math.min(.32,.68*o.opening.d/o.span):.23
@@ -85,5 +123,5 @@ export function traversal(p,valid,game,audio){
      Object.assign(p,{x:o.x,z:o.z,y:o.y,crossing:null,grounded:true,tuck:0})
    }
  }
- return {begin,update,windowPath}
+ return {begin,update,windowPath,mantle}
 }

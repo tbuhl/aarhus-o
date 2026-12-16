@@ -4,12 +4,13 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {gloves} from './hands.js'
 import {optics} from './optics.js'
+import {sunDir} from './materials.js'
 import {scene,vec} from './geometry.js'
 
 // Original game props. Each template is a single vertex-coloured mesh shared
 // by the ground copies and the first-person overlay.
 const finish=new T.MeshStandardMaterial({vertexColors:true,metalness:.42,roughness:.48})
-const black=0x171b20,iron=0x363e43,edge=0x596168,brass=0xe6b552,chalk=0xbbc5c6
+const black=0x151719,iron=0x303338,edge=0x515353,brass=0xe6b552,chalk=0xbbc5c6
 // Fine powder coat, rubbed edges and sparse scratches. Local coordinates
 // keep the surface grain attached while the equipment moves.
 finish.onBeforeCompile=s=>{
@@ -30,16 +31,30 @@ finish.onBeforeCompile=s=>{
    diffuseColor.rgb*=.92+.14*broad;
    diffuseColor.rgb+=vec3(.049,.046,.039)*smoothstep(.072,.29,wear)*(.43+abrasion*.61);
    if(vColor.r>vColor.g*1.72&&vColor.g>.03){
-     float wood=sin(st.y*.079+sin(st.x*.018)*.55+broad*.57);
-     diffuseColor.rgb*=.9+.16*wood+.07*lines;
+     float swirl=sin(localP.z*54.+localP.x*45.)+1.6*sin(localP.z*17.-localP.y*26.);
+     float wood=sin(localP.y*1720.+swirl*5.+sin(localP.y*390.+swirl)*2.);
+     diffuseColor.rgb*=.72+.21*wood+.17*lines+.12*sin(localP.y*210.+swirl);
    }
+   vec2 sc=vec2(localP.z+localP.x*.32,localP.y+localP.x*.49)*1100.;
+   float streak=grain(floor(sc*vec2(.042,2.4)));
+   float burnish=grain(floor(sc*.037));
+   float bare=smoothstep(.047,.285,wear)*(.2+.8*burnish);
+   float scratches=smoothstep(.977,.999,streak)*smoothstep(.2,.8,broad);
+   diffuseColor.rgb*=.8+.16*burnish+.15*streak;
+   diffuseColor.rgb+=vec3(.16,.15,.13)*(bare+.7*scratches*nearDetail);
+   float coat=step(vColor.r*1.35,vColor.g)+step(vColor.g*1.38,vColor.r);
    if(vColor.b>vColor.r*3.2){
       vec2 uv=vec2(localP.x,localP.y)/.034;
       diffuseColor.rgb=mix(vec3(.006,.019,.025),vec3(.046,.145,.16),smoothstep(.2,1.3,uv.y-.38*uv.x));
    }
  `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-   roughnessFactor=clamp(.47+grit*.22*nearDetail-.34*wear,.17,.8);
-   if(vColor.b>vColor.r*3.2)roughnessFactor=.09;`)
+   roughnessFactor=clamp(.48+.19*(burnish-.5)+grit*.17*nearDetail-.28*bare+.09*coat,.22,.78);
+   if(vColor.b>vColor.r*3.2)roughnessFactor=.09;`).replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+   metalnessFactor=clamp(.62+bare*.49-coat*.49,.04,.96);
+   if(vColor.b>vColor.r*3.2)metalnessFactor=.29;
+ `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+   normal=normalize(normal+vec3(grit,streak-.5,lines-.5)*nearDetail*.089);
+ `)
 }
 export const labels=['GLOCK 9','AK','M4','SCAR','BERYL','MINI-14','SLR','KAR-89','Light ammo','Heavy ammo','Red dot','4× scope']
 export const gearNames=['Backpack','Helmet','Vest']
@@ -48,7 +63,7 @@ export const tier=id=>id%3+1
 for(const name of gearNames)for(let i=1;i<=3;i++)labels.push(name+' · Lv. '+i)
 labels.push(...supplies.map(o=>o.name))
 export const types=['Sidearm','AR','AR','AR','AR','DMR','DMR','Sniper']
-export function equipment(){
+export function equipment(trace){
  function model(id){
    const parts=[]
    function part(g,color,x,y,z,rx=0,ry=0,rz=0){
@@ -57,17 +72,26 @@ export function equipment(){
      const col=new T.Color(color),attr=new Float32Array(g.attributes.position.count*3)
      for(let i=0;i<attr.length;i+=3)col.toArray(attr,i)
      g.setAttribute('color',new T.BufferAttribute(attr,3))
+     // Shape the broad painted shells with a chamfered shoulder and softer corners.
+     if(id<8&&g.parameters?.depth>.16&&g.parameters.height>.036){
+       const pos=g.attributes.position,h=g.parameters.height
+       for(let i=0;i<pos.count;i++){
+         const v=pos.getY(i)/h
+         pos.setX(i,pos.getX(i)*(1-.18*T.MathUtils.smoothstep(v,.24,.5)-.085*T.MathUtils.smoothstep(-v,.3,.5)))
+       }
+       pos.needsUpdate=true
+     }
      g.rotateX(rx);g.rotateY(ry);g.rotateZ(rz);g.translate(x,y,z);parts.push(g)
    }
    function block(c,x,y,z,w,h,d,rx=0,ry=0,rz=0){
      const soft=id>=12
-     part(new RoundedBoxGeometry(w,h,d,soft?2:1,Math.min(soft?.056:.005,(soft?.37:.15)*Math.min(w,h,d))),c,x,y,z,rx,ry,rz)
+     part(new RoundedBoxGeometry(w,h,d,soft||d>.08?2:1,Math.min(soft?.056:.007,(soft?.37:.19)*Math.min(w,h,d))),c,x,y,z,rx,ry,rz)
    }
    function tube(c,x,y,z,r,len){
      part(new T.CylinderGeometry(r,r,len,48),c,x,y,z,Math.PI/2)
    }
    if(id<8){
-     const paint=[0x3c474f,0x724935,0x414f49,0xb39568,0x445667,0x928466,0x353639,0x805337][id]
+     const paint=[0x303438,0x6a4836,0x363f39,0x97805b,0x384043,0x776b56,0x343536,0x71492f][id]
      const length=[.205,.64,.56,.63,.54,.67,.72,.84][id]
      if(id===0){
        for(const s of [-1,1]){
@@ -263,9 +287,16 @@ export function equipment(){
  const right=gloves(false),left=gloves(true)
  const models=Array.from({length:labels.length},(_,i)=>model(i))
  const overlay=new T.Scene(),eye=new T.PerspectiveCamera(54,1,.009,3),rig=new T.Group()
- overlay.environment=scene.environment;overlay.environmentIntensity=.92
- const sun=new T.DirectionalLight(0xffedda,3.8);sun.position.set(-2,4,1)
- overlay.add(rig,sun,new T.HemisphereLight(0xdaedff,0xd1bb93,1.34))
+ overlay.environment=scene.environment;overlay.environmentIntensity=.58
+ const sun=new T.DirectionalLight(0xffefd9,3.8),fill=new T.HemisphereLight(0xd3e4ff,0xb49b77,.97)
+ sun.castShadow=true
+ Object.assign(sun.shadow.camera,{left:-.57,right:.57,top:.57,bottom:-.57,near:.5,far:4})
+ sun.shadow.camera.updateProjectionMatrix()
+ sun.shadow.mapSize.set(1024,1024);sun.shadow.normalBias=.00053;sun.shadow.bias=-.00009
+ sun.target.position.set(.03,-.13,-.54)
+ overlay.add(rig,sun,sun.target,fill)
+ const inverse=new T.Quaternion(),environment=new T.Quaternion().setFromEuler(scene.environmentRotation),sky=vec(),probe=vec(9999,9999,9999)
+ let sunlight=1,exposure=1
  const flash=new T.Mesh(new T.IcosahedronGeometry(1,0),new T.MeshBasicMaterial({color:0xffe6a1}))
  const glint=new T.PointLight(0xffb664,.2,.9)
  const visor=optics()
@@ -281,9 +312,22 @@ export function equipment(){
          scope.add(optic===11?visor.lens:visor.dot)
        }
      }
+     for(const m of rig.children)m.castShadow=m.receiveShadow=true
      flash.position.set(0,.012,-[.23,.7,.62,.69,.6,.73,.78,.9][id])
      glint.position.copy(flash.position);rig.add(flash,glint)
    }
+   // Bring the harbour light and HDR horizon into the moving camera frame.
+   inverse.copy(camera.quaternion).invert()
+   overlay.environmentRotation.setFromQuaternion(new T.Quaternion().multiplyQuaternions(inverse,environment))
+   sun.position.copy(sunDir).applyQuaternion(inverse).multiplyScalar(2).add(sun.target.position)
+   if(probe.distanceToSquared(camera.position)>.35){
+     probe.copy(camera.position)
+     sunlight=trace(probe,sky.copy(probe).addScaledVector(sunDir,89))?.07:1
+   }
+   exposure+=(sunlight-exposure)*.22
+   sun.intensity=3.76*exposure
+   overlay.environmentIntensity=.34+.29*exposure
+   fill.intensity=.76+.37*exposure
    flash.visible=glint.visible=burst>0
    flash.scale.set(.044,.045,.099);flash.rotation.z=phase*31
    const t=aim*aim*(3-2*aim),mix=T.MathUtils.lerp
@@ -291,8 +335,8 @@ export function equipment(){
    const height=optic===11?.117:optic===10?.107:id?.08:.041
    const pull=optic===11?-.17:optic===10?-.21:id?-.297:-.222
    rig.position.set(mix(id?.127:.121,0,t)+sway*.013,
-     mix(id?-.146:-.105,-height,t)+Math.cos(phase*2)*pace*.006*(1-t)+kick*.009-.25*dip,
-     mix(id?-.492:-.508,pull,t)+kick*mix(.038,.006,t))
+     mix(id?-.143:-.091,-height,t)+Math.cos(phase*2)*pace*.006*(1-t)+kick*.009-.25*dip,
+     mix(id?-.49:-.468,pull,t)+kick*mix(.038,.006,t))
    rig.rotation.set(.078*(1-t)+kick*mix(.152,.028,t)-.49*dip,.155*(1-t)+.032*sway,-.09*(1-t)+.024*sway-.44*dip+kick*.017)
    // Keyframe the overlay and free hand separately, including a short
    // settling movement. Use game time so pauses freeze the whole pose.

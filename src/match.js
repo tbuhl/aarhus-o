@@ -1,3 +1,4 @@
+import {matchCode,stream} from './seed.js'
 import * as T from 'three'
 import {shot,travel,bodyContact,points} from './flight.js'
 import {insertion} from './drop.js'
@@ -17,22 +18,44 @@ const levels=[
 const royaleLevels=levels.map((l,i)=>({...l,count:[40,60,100][i],name:['Easy','Medium','Hard'][i]}))
 // Only the third battle royale tier gets the faster decision loop.
 Object.assign(royaleLevels[2],{expert:true,range:49,delay:2.38,scatter:1.04,speed:3.64})
-function botGear(){
+function botGear(random){
  const item=id=>({id,durability:durability(id)})
- const level=()=>Math.floor(Math.random()**1.5*3)
+ const level=()=>Math.floor(random()**1.5*3)
  return [null,item(15+level()),item(18+level())]
 }
 export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetIsland}){
  const root=new T.Group(),create=runners()
  scene.add(root)
  const bots=[],bolts=[]
- const drop=insertion({player,bots,cfg,keys,game,audio,create})
+ const drop=insertion({player,valid,roofs:valid.roofs,bots,cfg,keys,game,audio,create})
  let choice=0,mode=levels[0],target=mode.count,paths,repath=0
  const avatar=create(-1),wall=boundary()
  let royale=false,islandPaths=null,stormTick=0,preparing=false
- const status=game.state.vitals,effects=feedback()
+ const status=game.state.vitals,effects=feedback(trace)
  let ending=0
  let dealt=0,taken=0
+ function hurt(loss,description,origin){
+   status.hp=Math.max(0,status.hp-loss)
+   flash=.36;taken=1.6
+   el('received').textContent=description
+   if(origin)audio.at('impact',origin)
+   audio.fx('hurt',origin?.48:1)
+ }
+ function fall(meters){
+   // Round away triangle noise before charging 1 HP per started 20 cm.
+   const loss=Math.ceil((meters-3-.0001)*5)
+   if(loss<=0)return false
+   const label='Fall · '+meters.toFixed(2)+' m'
+   if(!status.live){
+     game.say(label+' · '+loss+' HP in matches')
+     return false
+   }
+   game.recovery.cancel()
+   hurt(loss,label+'   −'+loss+' HP')
+   if(status.hp>0)return false
+   finish(false,'You fell '+meters.toFixed(2)+' m.')
+   return true
+ }
  function receive(from,to,power,path){
    const impact=player.air?null:bodyContact(from,to,avatar.mesh)
    if(royale&&intercept(from,to,power,path,impact?.distance))return true
@@ -41,14 +64,26 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
    const before=slot&&game.state.gear[slot]?.durability
    const raw=points(zone,power,path,impact.point),loss=game.absorb(slot,raw)
    const broken=before&&!game.state.gear[slot]?.durability
-   status.hp=Math.max(0,status.hp-loss)
-   flash=.36;taken=1.6
-   el('received').textContent=zone+'   −'+loss+' HP'+(loss<raw?'   ·   '+(raw-loss)+' blocked':'')+(broken?(slot===1?' · Helmet lost':' · Vest broken'):'')
-   audio.fx('hurt')
+   hurt(loss,zone+'   −'+loss+' HP'+(loss<raw?'   ·   '+(raw-loss)+' blocked':'')+(broken?(slot===1?' · Helmet lost':' · Vest broken'):''),path?.origin)
    return true
  }
  let elapsed=0,flash=0,hit=0,lastText='',lastPing=0
  const panel=el('matchMenu')
+ const input=el('matchCode')
+ let previous
+ function codes(){
+   el('codes').hidden=!royale
+   input.hidden=status.live
+   el('currentCode').hidden=!status.live
+   el('currentCode').textContent=status.seed||''
+   el('useCode').hidden=status.live||!previous
+   if(previous)el('useCode').textContent='Reuse '+previous.code
+ }
+ el('useCode').onclick=()=>{
+   input.value=previous.code
+   select(previous.level)
+   input.select()
+ }
  const picker=el('levels')
  function select(i){
    choice=i
@@ -58,6 +93,7 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
  function choose(br){
    if(preparing||status.live)return
    royale=br
+   codes()
    el('classicMode').setAttribute('aria-pressed',!br)
    el('royaleMode').setAttribute('aria-pressed',br)
    picker.replaceChildren()
@@ -92,10 +128,11 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
    }
  }
  function clear(){
-   drop.reset();ending=0;effects.clear()
+   drop.reset();ending=0;effects.clear();audio.silence()
    wall.hide();status.zone=null
    game.recovery.reset()
    game.loot.clearCrates()
+   game.loot.restore()
    game.state.near=null
    el('received').hidden=el('dealt').hidden=true
    taken=dealt=0
@@ -127,23 +164,29 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
      if(end)el('matchCopy').textContent=status.reason||(royale?(status.won?'You outlasted the field.':'Another survivor took you out.'):
        status.won?'All '+target+' opponents eliminated.':'You eliminated '+status.score+' of '+target+' opponents.')
    }
+   codes()
    el('beginMatch').focus()
  }
  function close(){
    if(preparing)return
    panel.hidden=true;canvas.focus();canvas.requestPointerLock?.()?.catch(()=>{})
  }
- function leave(){if(preparing)return;status.live=false;clear();refresh();close()}
+ function leave(){if(preparing)return;status.live=false;clear();status.seed=null;refresh();close()}
  function busy(value){
-   preparing=value
+   preparing=value;input.disabled=value
    for(const b of panel.querySelectorAll('button'))b.disabled=value
  }
  async function start(){
    if(preparing)return
    if(status.live){close();return}
+   if(royale&&!input.reportValidity())return
+   const seed=royale?input.value.toUpperCase()||matchCode():null
+   status.seed=seed
+   const random=stream(seed,'bots'),shape=stream(seed,'appearance')
    clear();stop()
    mode=(royale?royaleLevels:levels)[choice];target=mode.count
    let points,end
+   if(player.swimming||player.crossing?.fromWater)resetIsland()
    if(royale){
      busy(true)
      try{
@@ -152,8 +195,9 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
        await paths.prepare(n=>{el('beginMatch').textContent='Mapping island… '+Math.floor(n/1000)+'k m²'})
        if(player.z>1050)resetIsland()
        const clear=(x,z)=>!trace(vec(x,210,z),vec(x,.35,z))
-       let gameMap=paths.battle(target,player,clear)
-       if(!gameMap.connected){resetIsland();gameMap=paths.battle(target,player,clear)}
+       const layout=()=>paths.battle(target,player,clear,stream(seed,'circle'),stream(seed,'sites'))
+       let gameMap=layout()
+       if(!gameMap.connected){resetIsland();gameMap=layout()}
        if(!gameMap.connected||gameMap.points.length<target)throw Error('Missing island route')
        ;({points,end}=gameMap)
      }catch(e){
@@ -174,18 +218,22 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
      longest:0,place:0,reason:'',zone:end?circle(end,0):null})
    elapsed=lastPing=stormTick=0;repath=.85
    for(const [i,p] of points.entries()){
-     const {mesh,animate,fall,airborne,landed}=create(i)
+     const {mesh,animate,fall,airborne,landed}=create(i,shape)
      mesh.position.set(p.x,p.y,p.z)
      mesh.rotation.y=Math.atan2(player.x-p.x,player.z-p.z)
      root.add(mesh)
-     bots.push({mesh,animate,fall,airborne,landed,carry:1+Math.floor(Math.random()*7),gear:mode.expert?botGear():null,meds:2,
+     bots.push({mesh,animate,fall,airborne,landed,carry:1+Math.floor(random()*7),gear:mode.expert?botGear(random):null,meds:2,
        memory:0,lastSeen:vec(),dodge:0,rest:0,aid:null,retry:0,step:0,node:p.k,spawn:mesh.position.clone(),goal:mesh.position.clone(),
-       phase:i*3.93,life:mode.hp,turn:i%2?1:-1,speed:mode.speed*(.86+.25*Math.random()),
-       heading:Math.random()*6.28,roam:0,pace:.12+Math.random()*.75,enemy:null,
-       wait:2.6+Math.random()*3,check:Math.random()*.25,seen:false,fire:0,flinch:0})
+       phase:i*3.93,life:mode.hp,turn:i%2?1:-1,speed:mode.speed*(.86+.25*random()),
+       heading:random()*6.28,roam:0,pace:.12+random()*.75,enemy:null,
+       wait:2.6+random()*3,check:random()*.25,seen:false,fire:0,flinch:0})
    }
-   game.newRound()
-   if(royale)drop.start(paths)
+   game.newRound(royale?stream(seed,'loot'):null)
+   if(royale){
+     drop.start(paths,stream(seed,'flight'),stream(seed,'exits'))
+     previous={code:seed,level:choice}
+     input.value=''
+   }
    refresh();close()
  }
  function finish(won,reason='',place=won?1:bots.length+1){
@@ -311,6 +359,7 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
      if((ending-=dt)<=0){clear();refresh();show(true)}
      return
    }
+   if(player.air&&(!status.live||!royale))drop.update(dt)
    if(!status.live)return
    effects.update(dt)
    if(!bots.length){finish(true);return}
@@ -410,11 +459,14 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
      const delta=angle-b.mesh.rotation.y
      b.mesh.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-11*dt))
      b.animate(dt,speed,elapsed,b.fire,b.flinch,b.rest)
-     const pan=(-pz*Math.sin(player.h)-px*Math.cos(player.h))/Math.max(.1,range)
      b.step+=speed*dt
-     if(b.step>(speed>3?1.5:.85)){
-       b.step=0
-       if(range<19)audio.fx('stride',1,range,pan)
+     const stride=speed>3?1.5:.85
+     if(speed>.12&&b.step>=stride){
+       b.step%=stride
+       if(range<34){
+         const foot=p.clone();foot.y+=.24
+         audio.at('step',foot,speed>3?1.36:speed<1?.73:1)
+       }
      }
      if(!recovering&&b.seen&&b.wait<=0&&(opponent||lastPing<=0)&&!trace(origin,aimAt)){
        const aim=aimAt.clone().add(vec((Math.random()-.5)*mode.scatter,(Math.random()-.5)*(mode.expert?1.48:1.95)-.17,(Math.random()-.5)*mode.scatter))
@@ -422,7 +474,7 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
        path.owner=b;bolts.push(path)
        b.wait=mode.delay*(.86+Math.random()*.42);b.fire=1
        if(!opponent)lastPing=.46-.082*status.level
-       if(range<95)audio.fx('remote',1,range,pan)
+       if(range<145)audio.at('report',origin)
      }
    }
    el('roundTip').hidden=royale
@@ -440,5 +492,5 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
  el('modeButton').onclick=()=>show()
  el('beginMatch').onclick=start;el('leaveMatch').onclick=leave
  refresh()
- return {drop,update,show,close,leave,start,intercept,status,bots,bolts,select,choose,get ending(){return ending>0}}
+ return {drop,fall,update,show,close,leave,start,intercept,status,bots,bolts,select,choose,get preparing(){return preparing},get ending(){return ending>0}}
 }

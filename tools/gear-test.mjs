@@ -127,6 +127,14 @@ try{
      await action('swap-primaries')
      await action('slot-2')
      await page.keyboard.press('Tab')
+     for(const key of ['3','1','2']){
+       await page.keyboard.press(key)
+       await page.waitForFunction(k=>document.querySelector('#slots .selected')?.dataset.slot===k,key,{timeout:3000})
+       assert.equal(await page.locator('#slots .selected').count(),1)
+       assert.equal(await page.locator('#slots img:visible').count(),3)
+       assert.deepEqual(await page.locator('#slots strong').allTextContents(),['AK','M4','GLOCK 9'])
+     }
+     await shot('weapon-hud')
    }
  }
  await page.keyboard.press('Home')

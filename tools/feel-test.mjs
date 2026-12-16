@@ -21,6 +21,12 @@ try{
    await key(code);await lock()
    console.log('Mouse restored',code)
  }
+ for(const code of ['Escape','i','Tab']){
+   await key('i')
+   await page.waitForFunction(()=>!document.pointerLockElement&&!document.getElementById('inventory').hidden)
+   await key(code);await lock()
+   console.log('Inventory mouse restored',code)
+ }
  await key('p')
  await page.locator('#pref-toggleAds').check()
  await page.locator('#pref-toggleScope').check()

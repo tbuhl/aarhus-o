@@ -137,7 +137,7 @@ export function windows(scene,audio,player){
    data[pane]=255;map.value.needsUpdate=true;active.value=true
    const x=point.x-player.x,z=point.z-player.z,d=Math.hypot(x,z,point.y-player.y)
    if(d>110)return
-   audio.fx('glass',1,d,(x*Math.cos(player.h)+z*Math.sin(player.h))/Math.max(d,1))
+   audio.at('glass',point)
    for(let i=0;i<24;i++){
      const v=vec(Math.random()*3-1.5,Math.random()*4-1,Math.random()*3-1.5).addScaledVector(normal,1.3)
      particles[cursor++%144]={p:point.clone(),v,life:.36+Math.random()*.48,size:.025+Math.random()*.084}

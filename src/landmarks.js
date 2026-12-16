@@ -1,3 +1,4 @@
+import {roofing} from './roofs.js'
 import * as T from 'three'
 import {Batch,scene,at,box,post,rod,vec,edges,metal,opaque,flush} from './geometry.js'
 import {facade,surface} from './materials.js'
@@ -37,7 +38,7 @@ function kampanilen(){
  const center=[190.69,112],rot=.6694
  const skin=new Batch(facade('copper')),shop=new Batch(facade('glass'))
  const copper=0x99533f,lip=0x613a31
- const cap=new Batch(surface('concrete_wall_004',0x444649))
+ const cap=new Batch(roofing())
  // An octagon joins two squares with a 45 degree change of orientation.
  function section(i){
    const t=T.MathUtils.clamp((i-6)/6,0,1)
@@ -78,7 +79,7 @@ function kampanilen(){
  }
  cap.top([section(19)],height(19),4)
  box(center,height(19)+1.28,5,2.56,6,rot,copper,metal)
- cap.finish();skin.finish();shop.finish()
+ cap.finish().userData.roof=true;skin.finish();shop.finish()
  return ()=>updates.forEach(f=>f())
 }
 import {dokk1} from './dokk.js'

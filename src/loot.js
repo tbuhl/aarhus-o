@@ -32,13 +32,24 @@ function caseModel(){
 
 // Project valid outdoor sites onto the visible surface.
 export function dropSites(world,valid,places,models,trace){
- const items=[],group=new T.Group()
+ const group=new T.Group(),exploration={items:[],cells:new Map()}
+ let {items,cells}=exploration
+ const cell=(x,z)=>Math.floor(x/18)+4096*Math.floor(z/18)
+ function occupied(x,z,r2){
+   const key=cell(x,z)
+   for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){
+     const bucket=cells.get(key+dz*4096+dx)
+     if(bucket)for(const o of bucket)if(!o.taken&&(o.x-x)**2+(o.z-z)**2<r2)return true
+   }
+   return false
+ }
  const disc=new T.RingGeometry(.19,.2,48).rotateX(-Math.PI/2)
  const beacon=new T.CylinderGeometry(.008,.015,.35,5)
  const colors=[0xffcf61,0x68ecda,0xfa974f,0x91cfff,0xc3e17b,0xb7baff,0xe89bfa,0x5fffb0].map(color=>new T.MeshBasicMaterial({color,transparent:true,opacity:.81,depthWrite:false}))
  scene.add(group)
  function show(item){
-   const {id,group:g}=item
+   const {id}=item,g=item.group??=new T.Group()
+   g.position.set(item.x,item.y,item.z);g.rotation.y=item.angle
    g.clear()
    const prop=models[id].clone(),color=colors[id<8?0:id===8?1:id===9?2:id<12?3:id>=21?7:3+tier(id)]
    prop.rotation.z=id<8?Math.PI/2:0
@@ -50,59 +61,64 @@ export function dropSites(world,valid,places,models,trace){
    ring.position.y=.014;pin.position.y=.34
    g.add(prop,ring,pin)
  }
- function drop(x,z,id,data={}){
+ function drop(x,z,id,data={},random=Math.random){
    if(!valid(x,z))return false
    const base=valid.floor(x,z)
-   if(items.some(p=>!p.taken&&(p.x-x)**2+(p.z-z)**2<(data.returned?.25:1.38)))return false
+   if(occupied(x,z,data.returned?.25:1.38))return false
    const hit=trace(vec(x,base+.5,z),vec(x,base-.17,z))
    if(!hit||hit.normal.y<.85||hit.point.y>base+.26)return false
-   const item={...data,id,x,z,y:hit.point.y,group:new T.Group()}
-   show(item);item.group.position.copy(hit.point);item.group.rotation.y=Math.random()*Math.PI
+   const item={...data,id,x,z,y:hit.point.y,angle:random()*Math.PI}
+   const key=cell(x,z)
+   if(!cells.has(key))cells.set(key,[])
+   cells.get(key).push(item)
    items.push(item);return true
  }
- // Randomize the opening choices but keep all seven primaries in circulation.
- const shuffled=[1,2,3,4,5,6,7]
- for(let j=6;j>0;j--){
-   const i=Math.floor(Math.random()*(j+1))
-   ;[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]]
- }
- let order=0
- function cluster(x,z,yaw,near){
-   const a=yaw*Math.PI/180
-   const pack=[shuffled[order++%7],8,9,Math.random()<.5?10:11]
-   const gear=kind=>12+kind*3+(near&&order===1?0:Math.floor(Math.random()**1.8*3))
-   if(near)pack.push(pack.at(-1)===10?11:10,gear(0),gear(1),gear(2))
-   else{
-     const k=order%3
-     pack.push(gear(k),gear((k+1)%3))
-     if(order%4===0)pack.push(shuffled[(order+3)%7])
+ function populate(random){
+   // Randomize the opening choices but keep all seven primaries in circulation.
+   const shuffled=[1,2,3,4,5,6,7]
+   for(let j=6;j>0;j--){
+     const i=Math.floor(random()*(j+1))
+     ;[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]]
    }
-   if(near)pack.push(21,22,23,24)
-   else{
-     const n=Math.random()
-     pack.push(n<.37?21:n<.64?22:n<.77?23:24)
-     if(order%3===0)pack.push(order%2?21:24)
+   let order=0
+   function cluster(x,z,yaw,near){
+     const a=yaw*Math.PI/180
+     const pack=[shuffled[order++%7],8,9,random()<.5?10:11]
+     const gear=kind=>12+kind*3+(near&&order===1?0:Math.floor(random()**1.8*3))
+     if(near)pack.push(pack.at(-1)===10?11:10,gear(0),gear(1),gear(2))
+     else{
+       const k=order%3
+       pack.push(gear(k),gear((k+1)%3))
+       if(order%4===0)pack.push(shuffled[(order+3)%7])
+     }
+     if(near)pack.push(21,22,23,24)
+     else{
+       const n=random()
+       pack.push(n<.37?21:n<.64?22:n<.77?23:24)
+       if(order%3===0)pack.push(order%2?21:24)
+     }
+     for(let j=0;j<pack.length;j++)for(let k=0;k<15;k++){
+       const side=k===0?(j%2?.63:-.63):(random()-.5)*5
+       const fwd=k===0?Math.floor(j/2)*1.32+(near?3.9:0):(near?2:0)+random()*5.4
+       if(drop(x+Math.sin(a)*fwd+Math.cos(a)*side,z-Math.cos(a)*fwd+Math.sin(a)*side,pack[j],{},random))break
+     }
    }
-   for(let j=0;j<pack.length;j++)for(let k=0;k<15;k++){
-     const side=k===0?(j%2?.63:-.63):(Math.random()-.5)*5
-     const fwd=k===0?Math.floor(j/2)*1.32+(near?3.9:0):(near?2:0)+Math.random()*5.4
-     if(drop(x+Math.sin(a)*fwd+Math.cos(a)*side,z-Math.cos(a)*fwd+Math.sin(a)*side,pack[j]))break
+   for(const [,x,z,yaw] of places)cluster(x,z,yaw,true)
+   const seeds=[...world.lamps,...world.benches,...world.trees,...world.bollards]
+   for(let i=0;i<2400&&order<390;i++){
+     const p=seeds[Math.floor(random()*seeds.length)],a=random()*6.28
+     const x=p[0]+Math.cos(a)*3,z=p[1]+Math.sin(a)*3
+     if(!valid(x,z)||occupied(x,z,12.5**2))continue
+     cluster(x,z,random()*360,false)
+   }
+   // Fill open spaces even when the map has few street props nearby.
+   for(let j=0;j<6200&&order<470;j++){
+     const x=random()*1140-604,z=random()*1320-520
+     if(!valid(x,z)||occupied(x,z,17**2))continue
+     cluster(x,z,random()*6.28*180/Math.PI,false)
    }
  }
- for(const [,x,z,yaw] of places)cluster(x,z,yaw,true)
- const seeds=[...world.lamps,...world.benches,...world.trees,...world.bollards]
- for(let i=0;i<2400&&order<390;i++){
-   const p=seeds[Math.floor(Math.random()*seeds.length)],a=Math.random()*6.28
-   const x=p[0]+Math.cos(a)*3,z=p[1]+Math.sin(a)*3
-   if(!valid(x,z)||items.some(o=>(o.x-x)**2+(o.z-z)**2<12.5**2))continue
-   cluster(x,z,Math.random()*360,false)
- }
- // Fill open spaces even when the map has few street props nearby.
- for(let j=0;j<6200&&order<470;j++){
-   const x=Math.random()*1140-604,z=Math.random()*1320-520
-   if(!valid(x,z)||items.some(o=>(o.x-x)**2+(o.z-z)**2<17**2))continue
-   cluster(x,z,Math.random()*6.28*180/Math.PI,false)
- }
+ populate(Math.random)
  const crates=[],caseMesh=caseModel(),crateRing=new T.RingGeometry(.54,.56,56).rotateX(-Math.PI/2)
  function crate(bot){
    const {x,y,z}=bot.mesh.position
@@ -133,6 +149,7 @@ export function dropSites(world,valid,places,models,trace){
    if(Math.hypot(lastX-p.x,lastZ-p.z)>3){
      lastX=p.x;lastZ=p.z;group.clear();nearby.length=0
      for(const o of items)if(!o.taken&&(p.x-o.x)**2+(p.z-o.z)**2<66**2){
+       if(!o.group)show(o)
        nearby.push(o);group.add(o.group)
      }
    }
@@ -170,7 +187,7 @@ export function dropSites(world,valid,places,models,trace){
    }
    if(replacement){
      o.id=replacement.id;o.rounds=replacement.rounds;o.durability=replacement.durability;show(o)
-   }else{o.taken=true;group.remove(o.group)}
+   }else{o.taken=true;o.group?.removeFromParent()}
  }
  function leave(p,obj){
    for(let j=0;j<42;j++){
@@ -181,5 +198,16 @@ export function dropSites(world,valid,places,models,trace){
    }
    return false
  }
- return {items,closest,take,around,leave,crate,crates,clearCrates}
+ function use(layout){
+   items=layout.items;cells=layout.cells
+   lastX=Infinity;nearby.length=0;group.clear()
+ }
+ function beginRound(random){
+   use({items:[],cells:new Map()})
+   populate(random)
+ }
+ function restore(){
+   if(items!==exploration.items)use(exploration)
+ }
+ return {get items(){return items},beginRound,restore,closest,take,around,leave,crate,crates,clearCrates}
 }

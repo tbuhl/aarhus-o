@@ -1,10 +1,14 @@
 {
   "name": "aarhus-island",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "First-person Aarhus Ø waterfront exploration",
   "private": true,
   "scripts": {
-    "test": "node tools/playtest.mjs && node tools/gear-test.mjs && node tools/round-test.mjs && node tools/recovery-test.mjs && node tools/royale-test.mjs && node tools/feel-test.mjs && node tools/windows-test.mjs",
+    "benchmark": "node tools/benchmark.mjs",
+    "test:routes": "node tools/navigation-test.mjs",
+    "test:session": "node tools/session-test.mjs",
+    "test:audio": "node tools/spatial-test.mjs && node tools/audio-test.mjs",
+    "test": "node tools/playtest.mjs && node tools/gear-test.mjs && node tools/round-test.mjs && node tools/recovery-test.mjs && node tools/royale-test.mjs && node tools/feel-test.mjs && node tools/windows-test.mjs && node tools/roofs-test.mjs && node tools/traversal-test.mjs && node tools/access-test.mjs",
     "screenshots": "node tools/check.mjs settings 1 2 3 4 5 6 7 8 9 zoom 10 11 stairs,-567,1361,343,9 shore,-551,607,247,0 map cars,-156,161,190,0",
     "build": "node tools/package.mjs"
   },

@@ -3,11 +3,11 @@ import {el} from './ui.js'
 
 const actions={
  forward:['Forward','KeyW'],back:['Backward','KeyS'],left:['Move left','KeyA'],right:['Move right','KeyD'],
- run:['Run','ShiftLeft'],jump:['Jump / exit / deploy','Space'],crouch:['Toggle crouch','ControlLeft'],vault:['Vault','KeyX'],map:['Island map','KeyM'],settings:['Settings','KeyP'],
+ run:['Run','ShiftLeft'],jump:['Jump / exit / deploy','Space'],crouch:['Toggle crouch','ControlLeft'],vault:['Vault / climb','KeyX'],map:['Island map','KeyM'],settings:['Settings','KeyP'],
  hud:['Toggle HUD','KeyH'],fullscreen:['Fullscreen','KeyF'],reset:['Return to start','Home'],sound:['Mute sound','KeyV'],
  lookLeft:['Look left','ArrowLeft'],lookRight:['Look right','ArrowRight'],lookUp:['Look up','ArrowUp'],lookDown:['Look down','ArrowDown'],
  focus:['Zoom in (hold)','KeyZ'],
- pickup:['Pick up / swap','KeyE'],reload:['Reload','KeyR'],primary:['Primary 1','Digit1'],secondary:['Primary 2','Digit2'],sidearm:['Sidearm','Digit3'],
+ pickup:['Interact / loot / zip line','KeyE'],reload:['Reload','KeyR'],primary:['Primary 1','Digit1'],secondary:['Primary 2','Digit2'],sidearm:['Sidearm','Digit3'],
  optic:['Cycle sight','KeyQ'],fire:['Fire (also LMB)','KeyB'],aim:['Aim (also RMB)','KeyC'],inventory:['Inventory (also Tab)','KeyI'],mode:['Game modes','KeyG']
 }
 supplies.forEach((o,i)=>actions[o.key]=['Use '+o.name.toLowerCase(),'Digit'+(i+4)])
@@ -17,6 +17,9 @@ const controls=[
  ['bob','Head movement',100,0,150,'%'],
  ['resolution','Render scale',100,50,150,'%'],
  ['volume','Master volume',60,0,100,'%'],
+ ['stepsVolume','Opponent footsteps',100,0,150,'%'],
+ ['shotsVolume','Opponent shots and hits',100,0,150,'%'],
+ ['headphones','3D headphone audio',true],
  ['toggleAds','Toggle aim (standard / red dot)',false],
  ['toggleScope','Toggle aim (4× scope)',false],
  ['invert','Invert vertical look',false],
@@ -58,7 +61,7 @@ export function preferences(){
  }catch{}
  return cfg
 }
-export function settings(cfg,onChange,pause){
+export function settings(cfg,onChange,pause,audio){
  const menu=el('settings'),hint=el('feedback')
  let capture=null,keyboard=false,local=true,recapture=false
  const buttons={},inputs={}
@@ -66,6 +69,11 @@ export function settings(cfg,onChange,pause){
  const help=()=>keyboard?'Select an action, then press a key. Duplicate keys swap places.':'Changes are saved on this browser.'
  function refresh(message){
    document.querySelectorAll('[data-key]').forEach(b=>b.textContent=code(b.dataset.key))
+   for(const row of document.querySelectorAll('.slotRow')){
+     const key=row.querySelector('.slotKey')
+     key.dataset.number=row.dataset.slot
+     key.classList.toggle('changed',key.textContent!==row.dataset.slot)
+   }
    el('moveKeys').textContent=['forward','left','back','right'].map(code).join('')
    el('close').querySelector('kbd').textContent=code('map')
    document.querySelector('#map .shortcuts').textContent=code('fullscreen')+'  Fullscreen  ·  '+code('hud')+'  HUD  ·  '+code('sound')+'  Sound  ·  '+code('reset')+'  Start'
@@ -91,21 +99,36 @@ export function settings(cfg,onChange,pause){
    if(lo===undefined)input.type='checkbox'
    else{input.type='range';input.min=lo;input.max=hi;row.append(document.createElement('output'))}
    input.oninput=()=>{cfg[k]=lo===undefined?input.checked:Number(input.value);save()}
-   el('prefs').append(row)
+   const sound=['volume','muted','stepsVolume','shotsVolume','headphones'].includes(k)
+   el(sound?'audioOptions':'prefs').append(row)
  }
+ el('prefs').append(el('errorLog'))
  for(const [k,[label]] of Object.entries(actions)){
    const row=document.createElement('div'),b=document.createElement('button')
    row.className='bind';row.textContent=label;buttons[k]=b;b.id='bind-'+k;b.setAttribute('aria-label','Bind '+label)
    b.onclick=()=>{capture=k;refresh('Press a key for '+label.toLowerCase()+'. Escape cancels.')}
    row.append(b);el('bindings').append(row)
  }
- function tab(showKeys){
-   keyboard=showKeys;capture=null;el('bindings').hidden=!keyboard;el('prefs').hidden=keyboard
-   el('controls').setAttribute('aria-pressed',keyboard);el('general').setAttribute('aria-pressed',!keyboard);refresh()
+ function tab(id){
+   keyboard=id==='controls';capture=null
+   for(const [name,body] of [['general','prefs'],['controls','bindings'],['audioTab','audioPanel']]){
+     el(body).hidden=id!==name
+     el(name).setAttribute('aria-pressed',String(id===name))
+   }
+   refresh()
+ }
+ for(const button of el('directionTest').querySelectorAll('button')){
+   button.onclick=()=>{
+     const [x,z]=button.dataset.direction.split(',').map(Number)
+     hint.textContent=audio.demo(x,z)||'Playing footsteps · '+button.textContent
+     button.classList.remove('listening')
+     void button.offsetWidth
+     button.classList.add('listening')
+   }
  }
  function toggle(show=menu.hidden){
    pause();menu.hidden=!show;capture=null
-   if(show){recapture=document.pointerLockElement===el('view');document.exitPointerLock?.();tab(false);const body=menu.querySelector('section');body.tabIndex=-1;body.focus();body.scrollTop=0}
+   if(show){recapture=document.pointerLockElement===el('view');document.exitPointerLock?.();tab('general');const body=menu.querySelector('section');body.tabIndex=-1;body.focus();body.scrollTop=0}
    else{
      const canvas=el('view')
      canvas.focus()
@@ -113,7 +136,7 @@ export function settings(cfg,onChange,pause){
      recapture=false
    }
  }
- el('general').onclick=()=>tab(false);el('controls').onclick=()=>tab(true)
+ for(const id of ['general','controls','audioTab'])el(id).onclick=()=>tab(id)
  el('gear').onclick=()=>toggle(true);el('done').onclick=el('dismiss').onclick=()=>toggle(false)
  el('reset').onclick=()=>{capture=null;Object.assign(cfg,defaults());save('Default settings restored.')}
  menu.onclick=e=>{if(e.target===menu)toggle(false)}

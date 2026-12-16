@@ -264,5 +264,7 @@ for p in [(383,58),(410,52),(391,65),(310,22),(305,14),(465,-30),(513,-62),(70,1
 print({k:len(v) for k,v in data.items()})
 from rooms import build
 build(data)
+from access import compile_access
+compile_access(data)
 Path('data/world.json').write_text(json.dumps(data,separators=(',',':')),encoding='utf8')
 

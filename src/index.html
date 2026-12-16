@@ -76,6 +76,19 @@ a:hover{text-decoration:underline}
 .bind{min-height:44px;border-bottom:1px solid #ffffff12;gap:4px;font-size:15px}
 .bind button{padding:5px 10px;min-width:64px;background:#ffffff0d;font-size:14px;border:1px solid #ffffff40;border-radius:4px}
 .bind button:hover,.bind button.active{border-color:var(--accent);color:var(--accent)}
+#errorLog{font-size:14px;color:#b1c2ca;display:flex;align-items:center;justify-content:space-between;margin-top:18px}
+#downloadLog,#errorActions button{font:15px Barlow;padding:9px 13px;border:1px solid #ffffff44;border-radius:4px;color:#ffcf61;background:#132732}
+#downloadLog:disabled{opacity:.55;color:#b1c2ca;cursor:default}
+#errorActions button+button{margin-left:10px}
+#directionTest{background:#09192194;margin-top:18px;border:1px solid #ffffff20;border-radius:6px;padding:17px}
+#directionTest strong{font:19px Title;letter-spacing:1.4px;color:#8ef2dc}
+#directionTest p{color:#c1d1d6;font-size:15px;line-height:1.45;margin:6px 0 14px}
+#directionTest div{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#directionTest button{font-size:15px;background:#233b46;padding:10px 0;border-radius:4px;border:1px solid #ffffff20}
+#directionTest button:hover{border-color:var(--accent)}
+#directionTest .listening{animation:listen .48s}
+@keyframes listen{from{background:var(--accent);color:#15252c}}
+@media(max-width:500px){#tabs{gap:16px}#audioOptions .option{font-size:14px}#directionTest div{grid-template-columns:repeat(2,1fr)}}
 #feedback{font-size:14px;min-height:22px;margin-top:16px;color:#afc5ce}
 #settings footer{margin-top:15px}
 #settings footer button{font-size:15px;padding:10px 0}
@@ -84,30 +97,44 @@ a:hover{text-decoration:underline}
 #map aside{max-height:93vh;overflow:auto}
 @media(max-width:850px){#gear{right:18px;top:78px}#hints{flex-direction:column;align-items:end}#settings section{padding:22px}#bindings{column-gap:14px}}
 @media(max-width:500px){#bindings{grid-template-columns:1fr}.option input[type=range]{width:32%}}
-#kit{position:absolute;right:36px;bottom:57px;width:263px;text-align:right;text-transform:uppercase;letter-spacing:1.25px;font-size:11px}
-#slots{display:flex;justify-content:flex-end;gap:14px;margin-bottom:8px;color:#fffc}
-#slots .selected{color:var(--accent)}
-#slots kbd{height:19px;font:11px Barlow;padding:0 3px;min-width:19px}
-#weapon{display:flex;justify-content:space-between;align-items:center;text-align:left;background:linear-gradient(100deg,#0e181caf,#101a21ea);padding:10px 13px;border-left:3px solid var(--accent)}
-#gunTitle{font:26px/1 Title;letter-spacing:1px}
-#mode,#pool{display:block;font:10px Barlow;letter-spacing:1px;margin-top:6px;color:#d9e3e7}
-#pool{color:var(--accent)}
-#counter{font:30px/.85 Title;letter-spacing:1px}
-#reserve{font-size:13px;color:#d8e0e1}
-#mag{height:3px;background:#29353abb}
-#pips,#reloadProgress{height:100%;background:var(--accent)}
+#kit{position:absolute;right:36px;bottom:57px;width:min(316px,91vw);text-align:right;text-transform:uppercase;letter-spacing:.7px;font-size:11px}
+#slots{display:grid;gap:3px;white-space:nowrap}
+.slotRow{display:grid;grid-template-columns:30px 75px 1fr auto;align-items:center;gap:8px;position:relative;height:36px;padding:0 12px 0 8px;text-align:left;background:linear-gradient(100deg,#142028be,#111c24e0);border-left:3px solid #9cadb766;color:#b5c1c9;text-shadow:none}
+.slotRow.selected{height:56px;background:linear-gradient(100deg,#342e21f5,#101d24f7 67%);border-color:var(--accent);color:white;box-shadow:0 1px 5px #0003}
+.slotKey{text-align:center}
+.slotKey kbd{height:22px;padding:0 3px;font:14px Barlow;letter-spacing:0;border:1px solid #b6c4ca88;background:#0c14194d;margin:0;color:#d4dde2}
+.selected .slotKey kbd{background:var(--accent);color:#182129;border-color:var(--accent)}
+.slotKey.changed:before{content:attr(data-number);font:13px Title;display:block}
+.slotKey.changed kbd{font-size:9px;height:13px;max-width:45px;padding:0 2px}
+.slotRow img{max-width:100%;height:34px;width:100%;object-fit:contain;filter:brightness(0) invert(.7);opacity:.84}
+.slotRow.selected img{height:41px;filter:brightness(0) invert(1);opacity:.98}
+.slotInfo{grid-column:3}
+.slotInfo strong,.slotCount b{font:17px/1 Title;letter-spacing:.8px}
+.selected .slotInfo strong{font-size:21px}
+.slotCount{text-align:right}
+.selected .slotCount b{font-size:26px}
+.slotCount span{font-size:13px;color:#d2dde1;letter-spacing:.4px}
+.slotRow small{display:none}
+.selected small{display:block;font:10px/1 Barlow;letter-spacing:.52px;color:#d7e0e5;margin-top:3px}
+.selected .slotCount small{color:var(--accent)}
+.slotRow.empty{height:31px;color:#a6b0b7;background:linear-gradient(100deg,#13232bae,#0e181faa);border-color:#cdd5de44}
+.slotRow.empty strong{font:12px Barlow;letter-spacing:1.75px}
+.slotRow.empty .slotInfo{grid-column:2/4}
+.slotRow.empty .slotCount b{font:15px Barlow}
+.mag{display:none;position:absolute;bottom:0;left:0;right:0;height:3px;background:#54606a88}
+.selected .mag{display:block}
+.mag i,#reloadProgress{display:block;height:100%;background:var(--accent)}
 #reloadProgress{transform-origin:left;height:3px;background:white;transform:scaleX(0)}
+@media(max-height:650px){#kit{transform:scale(.8);transform-origin:bottom right}}
 #hints{bottom:22px;gap:14px}
 #hints span,#hints button{font-size:12px}
 #hints kbd{height:20px;min-width:20px;font-size:11px;padding:0 4px}
 #pickup,#notice{position:absolute;left:50%;top:63%;transform:translateX(-50%);background:#101d24e0;border-left:3px solid var(--accent);padding:9px 14px;letter-spacing:.6px;font-size:15px}
 #notice{top:26%;font-size:13px;border:0}
 #pickup kbd{color:#142329;background:var(--accent);border:0}
-@media(max-width:1050px){#hints{flex-direction:row;right:18px;gap:7px}#hints .basic{display:none}#kit{right:18px;width:238px}#place{max-width:35vw}}
+@media(max-width:1050px){#hints{flex-direction:row;right:18px;gap:7px}#hints .basic{display:none}#kit{right:18px}#place{max-width:35vw}}
 @media(max-width:720px){#hints{display:none}#kit{bottom:23px;transform:scale(.8);transform-origin:bottom right}#location>div{display:none}}
 #look:not([hidden])+#mouseHint{display:none}
-#kit{width:274px}
-#kit #mode{letter-spacing:.7px}
 @media(max-width:850px){#mouseHint{display:none!important}}
 #packButton{display:flex;align-items:center;justify-content:flex-end;gap:6px;pointer-events:auto;font:12px Barlow;letter-spacing:.55px;margin:0 0 11px auto}
 #packButton:hover,#packButton strong{color:var(--accent)}
@@ -159,6 +186,12 @@ a:hover{text-decoration:underline}
 #matchMenu section{width:min(560px,94vw);padding:36px;background:#122834f5;box-shadow:0 18px 90px #0610129c;border-top:3px solid var(--accent)}
 #matchMenu h2{font:48px Title}
 #matchMenu p{color:#d0dfdf;line-height:1.55;margin:13px 0 24px}
+#codes{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:-6px 0 23px;font-size:15px;color:#c4d5dd}
+#matchCode{width:128px;border:1px solid #ffffff47;background:#081923;border-radius:4px;padding:8px 10px;color:white;font:16px monospace;letter-spacing:2px;text-transform:uppercase}
+#matchCode:focus{outline:2px solid var(--accent)}
+#useCode{margin-left:auto;color:var(--accent);font-size:14px}
+#currentCode{font:17px monospace;letter-spacing:2px;color:var(--accent);user-select:text}
+#buildId{color:#9db6c0;font-size:13px;margin-top:12px}
 #levels{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:26px}
 #levels button{text-align:left;padding:17px 12px;border:1px solid #ffffff3d;border-radius:4px;background:#ffffff06}
 #levels button:hover{background:#ffffff19}
@@ -190,8 +223,6 @@ a:hover{text-decoration:underline}
 .invRow[data-level="med"]{border-color:#75e3b1;background:linear-gradient(105deg,#407e6e47,#354e582b)}
 #quickHeal [hidden]{display:none}
 @media(max-height:600px){#roundHud{top:105px}#quickHeal{gap:4px}#roundTip{margin-top:3px}}
-#kit{width:min(330px,90vw)}
-#slots{letter-spacing:.7px;gap:12px;white-space:nowrap}
 #swapPrimaries{font:14px Barlow;border:1px solid #ffcf614d;color:var(--accent);padding:10px;border-radius:3px}
 #swapPrimaries:disabled{opacity:.42;pointer-events:none}
 #weaponsList .invRow{min-height:62px}
@@ -245,6 +276,12 @@ a:hover{text-decoration:underline}
 #matchMenu.finished #beginMatch{min-width:152px}
 @media(max-height:700px){#matchMenu.finished section{padding:14px 20px}#matchMenu.finished #matchHeadline{font-size:36px}.victory #trophy{height:36px;margin-bottom:4px}#resultStats{padding:6px 0}}
 @media(max-width:1440px){#hints .agility{display:none}}
+#training{position:absolute;top:15%;left:2.4%;padding:11px 16px;border-left:3px solid #68ead6;background:linear-gradient(100deg,#0b1c26eb,#10222caa);min-width:170px;text-transform:uppercase;letter-spacing:1.55px;font:13px Barlow}
+#training small{color:#86ffe3;letter-spacing:2px}
+#training strong{font:31px Title;color:#fff;padding-right:13px}
+#training em{font-size:12px;font-style:normal;color:var(--accent)}
+#practiceGain{position:absolute;top:56%;left:50%;transform:translateX(-50%);font:22px Title;letter-spacing:1.5px;text-transform:uppercase;color:#95ffdf;text-shadow:0 2px 6px #000}
+.swimming :is(#kit,#pickup,#hints,#dot){display:none!important}
 .inFlight :is(#dot,#kit,#pickup,#notice,#hints,#quickHeal){display:none!important}
 #airHud{display:none;position:absolute;bottom:10%;left:50%;transform:translateX(-50%);background:linear-gradient(90deg,#0b1c28e6,#142734cb);border-left:3px solid var(--accent);padding:13px 19px 14px;width:min(342px,73vw);box-shadow:0 6px 26px #08192336}
 .inFlight #airHud{display:block}
@@ -257,7 +294,10 @@ a:hover{text-decoration:underline}
 #airGuide{font-size:13px;letter-spacing:.35px;color:#d4e4ee}
 @media(max-width:1100px){.inFlight #location>div{display:none}}
 @media(max-width:740px){.inFlight #location{display:none}#airHud{bottom:4%}}
-#windowHint{position:absolute;top:55%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:14px;letter-spacing:.5px;background:#102332ce;padding:7px 12px;border-left:3px solid var(--accent)}
+#windowHint,#traverseHint{position:absolute;top:55%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:14px;letter-spacing:.5px;background:#102332ce;padding:7px 12px;border-left:3px solid var(--accent)}
+.atZip #pickup{display:none}
+#traverseHint{border-color:#67f5dd}
+#traverseHint kbd{color:#67f5dd;margin-right:6px}
 #windowHint kbd{color:#ffcf61;margin-right:6px}
 #canVault{margin-left:14px}
 #health{position:absolute;left:50%;transform:translateX(-50%);bottom:62px;width:clamp(265px,26vw,412px);padding:7px 13px;background:linear-gradient(90deg,#081721e8,#11232ecc);border-bottom:1px solid #ffffff42;box-shadow:0 3px 14px #06141c42;--hp:#87f0c0}
@@ -293,6 +333,8 @@ a:hover{text-decoration:underline}
 
 <div id="storm" hidden></div><div id="damage"></div>
 <div id="hud">
+ <div id="training" hidden><small>DOKK1  /  TRAINING</small><div><strong id="practiceScore">0000</strong><span id="practiceHits">0 HITS</span></div><em>Unlimited reloads</em></div>
+ <div id="practiceGain" hidden></div>
  <div id="airHud"><header><span id="dropTitle"></span><span id="altitude"></span></header>
  <div class="meter"><i id="altBar"></i></div>
  <div id="exitAction"><kbd data-key="jump">Space</kbd><span id="dropAction"></span></div>
@@ -308,20 +350,39 @@ a:hover{text-decoration:underline}
    <div id="boost" hidden><span>Boost</span><div class="meter"><i id="boostFill"></i></div><b id="boostTime"></b></div>
    <div id="hpLine"><svg viewBox="0 0 20 20" fill="currentColor"><path d="M7 1h6v6h6v6h-6v6H7v-6H1V7h6Z"/></svg><strong id="hpNumber"></strong><small>HP</small><div class="meter"><i id="hpFill"></i></div></div>
  </div>
+ <div id="traverseHint" hidden><kbd id="rideKey" data-key="pickup">E</kbd><kbd id="climbKey" data-key="vault">X</kbd><span id="traverseLabel"></span></div>
  <div id="windowHint" hidden><kbd data-key="jump">Space</kbd>Jump through<span id="canVault"><kbd data-key="vault">X</kbd>Vault</span></div>
  <div id="notice" hidden></div>
  <div id="pickup" hidden><kbd data-key="pickup">E</kbd><span id="itemText"></span></div>
  <div id="kit">
    <button id="packButton"><kbd data-key="inventory">I</kbd><strong>Inventory</strong><span id="loadout"></span></button>
-   <div id="slots"><div id="primarySlot"><kbd data-key="primary">1</kbd><span id="primaryName"></span></div><div id="secondarySlot"><kbd data-key="secondary">2</kbd><span id="secondaryName"></span></div><div id="sideSlot"><kbd data-key="sidearm">3</kbd>Sidearm</div></div>
-   <div id="weapon"><div><div id="gunTitle"></div><span id="mode"></span></div><div style="text-align:right"><span id="counter"></span> <span id="reserve"></span><span id="pool"></span></div></div>
-   <div id="mag"><div id="pips"></div></div><div id="reloadProgress"></div>
+   <div id="slots" aria-label="Weapon slots">
+     <div id="primarySlot" class="slotRow" data-slot="1">
+       <div class="slotKey"><kbd data-key="primary">1</kbd></div>
+       <img alt="" hidden><div class="slotInfo"><strong id="primaryName"></strong><small></small></div>
+       <div class="slotCount"><b></b><span></span><small></small></div>
+       <div class="mag"><i></i></div>
+     </div>
+     <div id="secondarySlot" class="slotRow" data-slot="2">
+       <div class="slotKey"><kbd data-key="secondary">2</kbd></div>
+       <img alt="" hidden><div class="slotInfo"><strong id="secondaryName"></strong><small></small></div>
+       <div class="slotCount"><b></b><span></span><small></small></div>
+       <div class="mag"><i></i></div>
+     </div>
+     <div id="sideSlot" class="slotRow" data-slot="3">
+       <div class="slotKey"><kbd data-key="sidearm">3</kbd></div>
+       <img alt="" hidden><div class="slotInfo"><strong id="sideName"></strong><small></small></div>
+       <div class="slotCount"><b></b><span></span><small></small></div>
+       <div class="mag"><i></i></div>
+     </div>
+   </div>
+   <div id="reloadProgress"></div>
  </div>
  <div id="title"><svg id="mark" viewBox="0 0 48 48" fill="none" stroke="#ffcf61" stroke-width="3.3"><circle cx="24" cy="24" r="18"/><path d="M7 45 41 3"/><path d="M6 29h13m10-10h13" stroke-width="2.2"/></svg><div><h1>AARHUS Ø</h1><p>DENMARK</p></div></div>
  <canvas id="compass" width="720" height="106"></canvas><div id="dot"></div>
  <div id="location"><canvas id="radar" width="340" height="340" title="Island map"></canvas><div><div id="place"></div><div id="status"><span id="gait">ON FOOT</span><i></i><span id="speed">0.0 KM/H</span></div></div></div>
  <button id="gear"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 6h4m5 0h11M2 12h12m5 0h3M2 18h6m5 0h9"/><circle cx="8.5" cy="6" r="2.3"/><circle cx="16.5" cy="12" r="2.3"/><circle cx="10.5" cy="18" r="2.3"/></svg>Settings <kbd data-key="settings">P</kbd></button>
- <div id="hints"><span id="look"><svg viewBox="0 0 18 26" fill="none" stroke="white" stroke-width="1.6"><rect x="1" y="1" width="16" height="24" rx="8"/><path d="M9 5v6"/></svg>Click to look</span><span id="mouseHint"><kbd>LMB</kbd>Fire &nbsp; <kbd>RMB</kbd>Aim</span><span class="basic"><kbd id="moveKeys">WASD</kbd>Move</span><span class="basic"><kbd data-key="run">Shift</kbd>Run</span><span class="basic"><kbd data-key="jump">Space</kbd>Jump</span><span class="agility"><kbd data-key="crouch">Ctrl</kbd>Crouch</span><span class="agility"><kbd data-key="vault">X</kbd>Vault</span><span><kbd data-key="pickup">E</kbd>Loot</span><span><kbd data-key="reload">R</kbd>Reload</span><span><kbd data-key="optic">Q</kbd>Sight</span><button id="open"><kbd data-key="map">M</kbd>Map</button></div>
+ <div id="hints"><span id="look"><svg viewBox="0 0 18 26" fill="none" stroke="white" stroke-width="1.6"><rect x="1" y="1" width="16" height="24" rx="8"/><path d="M9 5v6"/></svg>Click to look</span><span id="mouseHint"><kbd>LMB</kbd>Fire &nbsp; <kbd>RMB</kbd>Aim</span><span class="basic"><kbd id="moveKeys">WASD</kbd>Move</span><span class="basic"><kbd data-key="run">Shift</kbd>Run</span><span class="basic"><kbd data-key="jump">Space</kbd>Jump</span><span class="agility"><kbd data-key="crouch">Ctrl</kbd>Crouch</span><span class="agility"><kbd data-key="vault">X</kbd>Vault</span><span><kbd data-key="pickup">E</kbd>Interact</span><span><kbd data-key="reload">R</kbd>Reload</span><span><kbd data-key="optic">Q</kbd>Sight</span><button id="open"><kbd data-key="map">M</kbd>Map</button></div>
  <div id="credit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></div>
 </div>
 <div id="map" hidden><canvas id="chart" width="1800" height="1800"></canvas><aside><h2>ISLAND MAP</h2><p id="mapHelp">Choose a landmark or click a walkable spot to move there.</p><div id="zoneLegend" hidden><div id="zoneDetails"></div><span class="here"></span>Your location<br><span></span>Current circle<br><span class="predicted"></span>Next circle<br><span class="point"></span>Final point</div><div id="options"></div><div class="shortcuts">F &nbsp; Fullscreen &nbsp; · &nbsp; H &nbsp; Hide HUD<br>V &nbsp; Sound &nbsp; · &nbsp; R &nbsp; Return to start</div><button id="close"><kbd>M</kbd> Back to game</button></aside></div>
@@ -339,6 +400,12 @@ a:hover{text-decoration:underline}
    <button id="royaleMode"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="14" cy="10" r="5"/><circle cx="14" cy="10" r="1"/></svg>Battle royale</button>
   </div><p id="matchCopy"></p>
  <div id="levels" role="group" aria-label="Select difficulty"></div>
+ <div id="codes" hidden>
+   <label for="matchCode">Match code</label>
+   <input id="matchCode" type="text" placeholder="Random" spellcheck="false" autocomplete="off" pattern="[0-9A-Fa-f]{8}" title="Enter eight digits or letters A to F, or leave blank for a random match.">
+   <strong id="currentCode" hidden></strong>
+   <button id="useCode" hidden></button>
+ </div>
  <button id="beginMatch">Start match</button><button id="leaveMatch">Free exploration</button>
  </section></div>
 <div id="inventory" role="dialog" aria-modal="true" aria-labelledby="invTitle" hidden>
@@ -361,11 +428,19 @@ a:hover{text-decoration:underline}
 <div id="settings" role="dialog" aria-modal="true" aria-labelledby="settingTitle" hidden>
  <section>
   <header><h2 id="settingTitle">SETTINGS</h2><button id="dismiss" aria-label="Close settings">×</button></header>
-  <div id="tabs"><button id="general" aria-pressed="true">General</button><button id="controls" aria-pressed="false">Key bindings</button></div>
-  <div id="prefs"></div><div id="bindings" hidden></div>
+  <div id="tabs"><button id="general" aria-pressed="true">General</button><button id="controls" aria-pressed="false">Key bindings</button><button id="audioTab" aria-pressed="false">Audio</button></div>
+  <div id="prefs"><div id="errorLog"><span id="errorCount"></span><button id="downloadLog">Download error log</button></div><div id="buildId"></div></div><div id="bindings" hidden></div>
+  <div id="audioPanel" hidden>
+   <div id="audioOptions"></div>
+   <div id="directionTest">
+    <strong>CHECK DIRECTION</strong>
+    <p>Choose a direction to hear a footstep. Use stereo headphones for 3D audio. For speakers, switch 3D off.</p>
+    <div><button data-direction="-1,0">Left</button><button data-direction="0,-1">Front</button><button data-direction="1,0">Right</button><button data-direction="0,1">Behind</button></div>
+   </div>
+  </div>
   <p id="feedback" aria-live="polite"></p>
   <footer><button id="reset">Restore defaults</button><button id="done">Done</button></footer>
  </section>
 </div>
-<div id="loading"><h1>AARHUS Ø</h1><span>LOADING THE ISLAND</span></div>
+<div id="loading"><h1>AARHUS Ø</h1><span>LOADING THE ISLAND</span><div id="errorActions" hidden><button id="errorDownload">Download error log</button><button id="errorReload">Reload game</button></div></div>
 <script>GAMECODE</script></body></html>
