@@ -1,8 +1,36 @@
 import * as T from 'three'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {gearSlot,tier} from './equipment.js'
 import {scene,vec} from './geometry.js'
 
-// Sample legal outdoor ground, then project onto the actual visible surface.
+// Share the moulded case and metal latch geometry between all drops.
+function caseModel(){
+ const parts=[]
+ function panel(x,y,z,w,h,d,color){
+   const g=new T.BoxGeometry(w,h,d).translate(x,y,z)
+   const colors=new Float32Array(g.attributes.position.count*3),c=new T.Color(color)
+   for(let i=0;i<colors.length;i+=3)c.toArray(colors,i)
+   g.setAttribute('color',new T.BufferAttribute(colors,3));parts.push(g)
+ }
+ const charcoal=0x20292b,steel=0x869090,amber=0xe9952c
+ panel(0,.176,0,.81,.296,.51,0x535e55)
+ panel(0,.324,0,.84,.026,.55,charcoal)
+ panel(0,.385,0,.826,.094,.529,0x6a7160)
+ for(const s of [-1,1]){
+   panel(s*.365,.231,0,.065,.422,.56,charcoal)
+   panel(s*.229,.353,0,.067,.201,.566,steel)
+   panel(s*.229,.342,0,.044,.077,.575,charcoal)
+   panel(s*.223,.444,0,.089,.014,.493,amber)
+   panel(0,.215,s*.269,.214,.054,.03,charcoal)
+   for(let j=0;j<3;j++)panel(s*.107,.119+j*.032,0,.024,.021,.522,0x9ca08a)
+ }
+ panel(0,.44,0,.232,.021,.081,0xffcb61);panel(0,.44,0,.081,.021,.232,0xffcb61)
+ const mesh=new T.Mesh(mergeGeometries(parts),new T.MeshStandardMaterial({vertexColors:true,metalness:.26,roughness:.6}))
+ mesh.receiveShadow=true
+ return mesh
+}
+
+// Project valid outdoor sites onto the visible surface.
 export function dropSites(world,valid,places,models,trace){
  const items=[],group=new T.Group()
  const disc=new T.RingGeometry(.19,.2,48).rotateX(-Math.PI/2)
@@ -75,6 +103,30 @@ export function dropSites(world,valid,places,models,trace){
    if(!valid(x,z)||items.some(o=>(o.x-x)**2+(o.z-z)**2<17**2))continue
    cluster(x,z,Math.random()*6.28*180/Math.PI,false)
  }
+ const crates=[],caseMesh=caseModel(),crateRing=new T.RingGeometry(.54,.56,56).rotateX(-Math.PI/2)
+ function crate(bot){
+   const {x,y,z}=bot.mesh.position
+   const floor=trace(vec(x,y+.4,z),vec(x,y-.18,z))
+   const root=new T.Group(),marker=new T.Mesh(crateRing,colors[0]),pin=new T.Mesh(beacon,colors[0])
+   marker.position.y=.024;pin.position.y=.78;pin.scale.y=1.48
+   const model=caseMesh.clone()
+   root.add(model,marker,pin)
+   root.position.set(x,floor?.point.y??y,z);root.rotation.y=bot.mesh.rotation.y+.36
+   const box={x,y,z,root,number:crates.length+1,contents:[]}
+   const add=o=>box.contents.push({...o,x,y,z,crate:box})
+   const id=bot.carry
+   add({id});add({id:[1,3,6,7].includes(id)?9:8})
+   if(bot.meds>0)add({id:22})
+   if(bot.meds>1)add({id:24})
+   if(Math.random()<.54)add({id:Math.random()<.68?10:11})
+   for(const item of bot.gear||[])if(item?.durability)add(item)
+   crates.push(box);scene.add(root)
+   return model
+ }
+ function clearCrates(){
+   for(const box of crates)box.root.removeFromParent()
+   crates.length=0
+ }
  const nearby=[]
  let lastX=Infinity,lastZ=Infinity
  function around(p,owned,range=2.65){
@@ -95,10 +147,27 @@ export function dropSites(world,valid,places,models,trace){
      if(block&&block.point.distanceTo(end)>.19)continue
      available.push({item:o,cost,d})
    }
+   for(const box of crates){
+     const d=Math.hypot(box.x-p.x,box.z-p.z)
+     if(!box.contents.length||d>range||Math.abs(box.y-p.y)>1.65)continue
+     const end=vec(box.x,box.y+.31,box.z)
+     const block=trace(vec(p.x,p.y+1.4,p.z),end)
+     if(block&&block.point.distanceTo(end)>.19)continue
+     for(const item of box.contents)available.push({item,d,cost:d-8})
+   }
    return available.sort((a,b)=>a.cost-b.cost)
  }
  const closest=(p,owned)=>around(p,owned)[0]?.item??null
  function take(o,replacement){
+   if(o.crate){
+     const {contents,root}=o.crate
+     if(replacement)Object.assign(o,{rounds:undefined,durability:undefined},replacement)
+     else{
+       o.taken=true;contents.splice(contents.indexOf(o),1)
+       if(!contents.length)root.removeFromParent()
+     }
+     return
+   }
    if(replacement){
      o.id=replacement.id;o.rounds=replacement.rounds;o.durability=replacement.durability;show(o)
    }else{o.taken=true;group.remove(o.group)}
@@ -112,5 +181,5 @@ export function dropSites(world,valid,places,models,trace){
    }
    return false
  }
- return {items,closest,take,around,leave}
+ return {items,closest,take,around,leave,crate,crates,clearCrates}
 }

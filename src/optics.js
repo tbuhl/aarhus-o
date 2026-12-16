@@ -40,9 +40,12 @@ export function optics(){
    fragmentShader:`varying vec2 q;
    void main(){
      float d=length(q);
-     float hotspot=1.-smoothstep(.007,.017,d);
-     float halo=exp(-d*43.);
-     gl_FragColor=vec4(mix(vec3(.13,.41,.42),vec3(1.,.04,.01),smoothstep(.04,.44,halo)+.0),min(1.,.085+halo*.64+hotspot));
+     float aa=max(.002,fwidth(d)*.7);
+     float hotspot=1.-smoothstep(.024-aa,.024+aa,d);
+     float halo=exp(-d*d*295.);
+     vec3 coating=vec3(.13,.41,.42);
+     vec3 red=mix(vec3(.94,.018,.006),vec3(1.,.165,.04),1.-smoothstep(0.,.019,d));
+     gl_FragColor=vec4(mix(coating,red,max(hotspot,smoothstep(.04,.52,halo))),min(1.,.068+halo*.58+hotspot));
    }`
  }))
  dot.position.set(0,.003,.018)

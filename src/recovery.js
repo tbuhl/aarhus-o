@@ -18,6 +18,7 @@ export function recovery(state,cfg,say,audio){
    list.append(item)
  }
  const show=()=>{
+   if(boost>0)el('boostFill').style.transform='scaleX('+boost/supply(24).amount+')'
    const next=[v.live,Math.ceil(boost),active?.id,active&&left.toFixed(1),active&&cfg.bindings[active.key],...Object.values(state.meds)].join('/')
    if(stamp===next)return
    stamp=next
@@ -34,7 +35,7 @@ export function recovery(state,cfg,say,audio){
      if(n)item.lastElementChild.textContent='×'+n
    }
    el('boost').hidden=boost<=0
-   if(boost>0)el('boost').textContent='Recovery   +1 HP/s   ·   '+Math.ceil(boost)+' s'
+   if(boost>0)el('boostTime').textContent=Math.ceil(boost)+' s'
  }
  function cancel(){
    if(!active)return

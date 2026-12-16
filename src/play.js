@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {scene,vec} from './geometry.js'
+import {windows} from './windows.js'
 import {contact,impacts} from './contact.js'
 import {inventory,packSize,used,limit,quantity,durability,absorb} from './inventory.js'
 import {equipment,labels,types,gearSlot,tier} from './equipment.js'
@@ -15,10 +16,13 @@ const balance=[
  [32,8,.091,'standard',.57,46],[16,8,.232,'precision',.8,64],[12,9,.306,'precision',.98,68],[5,9,.95,'long',1.26,93]
 ]
 export function play({renderer,stop,world,valid,places,water,player,camera,cfg,keys,audio,canvas,playing}){
+ const glass=windows(scene,audio,player)
  const trace=contact(water,world.trees),decals=impacts(),equipmentView=equipment()
+ const mark=decals.add
+ decals.add=wall=>wall.pane?glass.shatter(wall):mark(wall)
  const loot=dropSites(world,valid,places,equipmentView.models,trace)
  const make=(id,rounds=balance[id][0])=>({id,rounds})
- const state={vitals:{live:false,hp:100,score:0,won:false},meds:Object.fromEntries(supplies.map(o=>[o.id,0])),gear:[null,null,null],slots:[make(0),null],active:0,stock:{8:0,9:0},owned:new Set(),optic:0,aim:0,kick:0,lift:0,drift:0,near:null}
+ const state={vitals:{live:false,hp:100,score:0,won:false},meds:Object.fromEntries(supplies.map(o=>[o.id,0])),gear:[null,null,null],slots:[make(0),null,null],active:0,lastPrimary:1,stock:{8:0,9:0},owned:new Set(),optics:[0,0,0],get optic(){return this.optics[this.lastPrimary]},aim:0,kick:0,lift:0,drift:0,near:null}
  const held=()=>state.slots[state.active],activeOptic=()=>state.active?state.optic:0
  const shots=[],tracers=[]
  const traceMat=new T.MeshBasicMaterial({color:0xffdd97,transparent:true,opacity:.77,depthWrite:false})
@@ -27,6 +31,14 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
    m.visible=false;scene.add(m);tracers.push(m)
  }
  let delay=0,loading=0,swap=0,flash=0,notice=0,fire=false,aim=false,queue=false,heldTime=0,refresh=0
+ let latched=false
+ const toggleAim=()=>activeOptic()===11?cfg.toggleScope:cfg.toggleAds
+ const wantsAim=()=>!player.crossing&&!care.active&&!loading&&!swap&&(toggleAim()?latched:aim||keys.has(cfg.bindings.aim))
+ function pressAim(){
+   if(toggleAim())latched=!latched&&!care.active&&!loading
+   else aim=true
+ }
+ const slow=()=>wantsAim()||state.aim>.04||keys.has(cfg.bindings.focus)
  function say(msg){
    if(!el('inventory').hidden){el('invFeedback').textContent=msg;return}
    el('notice').textContent=msg;notice=1.6;el('notice').hidden=false
@@ -37,27 +49,42 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
    loading=0;pause();return true
  }
  function pause(){
-   fire=aim=queue=false;state.aim=0
+   fire=aim=latched=queue=false;state.aim=0
    el('dot').hidden=false
  }
  function switchTo(i){
    if(!state.slots[i]){say('Find a primary on the ground');return}
    care.cancel()
+   if(i)state.lastPrimary=i
+   latched=false
    state.active=i;loading=0;swap=.23;fire=queue=false;audio.fx('equip')
  }
- function equip(id){
-   if(id&&!state.owned.has(id))return
-   state.optic=id
-   audio.fx('equip')
-   say((id?labels[id]:'Standard sight')+'  ·  primary')
+ function swapPrimaries(){
+   if(!state.slots[1]&&!state.slots[2])return
+   for(const a of [state.slots,state.optics])[a[1],a[2]]=[a[2],a[1]]
+   if(state.active)state.active=3-state.active
+   state.lastPrimary=3-state.lastPrimary
+   audio.fx('equip');say('Primary slots swapped')
  }
- function pickup(item=loot.closest(player,state.owned)){
+ function equip(id,slot=state.lastPrimary){
+   if(!state.slots[slot])return say('Pick up a primary for slot '+slot+' first')
+   if(id&&!state.owned.has(id))return
+   if(id&&state.optics[3-slot]===id)state.optics[3-slot]=0
+   latched=false
+   state.optics[slot]=id
+   audio.fx('equip')
+   say((id?labels[id]:'Standard sight')+'  ·  '+slot+'  '+labels[state.slots[slot].id])
+ }
+ const destination=()=>!state.slots[1]?1:!state.slots[2]?2:state.lastPrimary
+ function pickup(item=loot.closest(player,state.owned),slot=destination()){
    if(!item||item.taken)return
    const id=item.id,itemSaved=item.rounds
    if(id<8){
-     loot.take(item,state.slots[1])
-     state.slots[1]=make(id,itemSaved)
-     switchTo(1);say(labels[id]+'  ·  '+types[id]+' / '+labels[balance[id][1]])
+     if(slot!==1&&slot!==2)return
+     loot.take(item,state.slots[slot])
+     state.slots[slot]=make(id,itemSaved)
+     if(!state.optics[slot])state.optics[slot]=[...state.owned].find(o=>!state.optics.includes(o))||0
+     switchTo(slot);say(labels[id]+'  ·  '+types[id]+' / '+labels[balance[id][1]])
    }else if(id<=9){
      const n=quantity(item),qty=Math.min(n,limit(state)-used(state))
      if(!qty)return say('Backpack full · Drop items or find a larger pack')
@@ -69,8 +96,9 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
      if(state.owned.has(id))return
      if(used(state)+8>limit(state))return say('Need 8 free space to carry a sight')
      state.owned.add(id)
-     if(!state.optic)state.optic=id
-     say(labels[id]+(state.optic===id?' · Primary sight':' · Stored in backpack'))
+     const free=[state.lastPrimary,3-state.lastPrimary].find(i=>state.slots[i]&&!state.optics[i])
+     if(free)state.optics[free]=id
+     say(labels[id]+(free?' · Primary '+free:' · Stored in backpack'))
      loot.take(item)
    }else if(supply(id)){
      const o=supply(id)
@@ -97,28 +125,34 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
    if(id<=9)state.stock[id]-=o.rounds
    else if(id<12){
      state.owned.delete(id)
-     if(state.optic===id)state.optic=0
+     for(const i of [1,2])if(state.optics[i]===id)state.optics[i]=0
    }else if(supply(id))state.meds[id]--
    else state.gear[gearSlot(id)]=null
    refresh=0;audio.fx('equip');say('Dropped '+labels[id])
  }
- const bag=inventory({renderer,models:equipmentView.models,state,player,loot,pickup,switchTo,equip,discard,canvas,heal,care,pause:stop})
+ const bag=inventory({renderer,models:equipmentView.models,state,player,loot,pickup,switchTo,swapPrimaries,equip,discard,canvas,heal,care,pause:stop})
  function reload(){
    const h=held(),[cap,pool]=balance[h.id]
    if(loading||h.rounds===cap)return
    if(!state.stock[pool]){say('Find '+labels[pool].toLowerCase());return}
    care.cancel()
-   loading=1.1;audio.fx('equip');queue=false
+   latched=false;loading=1.1;audio.fx('reload');queue=false
  }
  function press(code){
    const b=cfg.bindings
    const med=care.binding(code)
    if(med)return heal(med)
    if(code===b.fire||code===b.jump)care.cancel()
-   if(code===b.pickup)pickup()
+   if(code===b.pickup){
+     const item=loot.closest(player,state.owned)
+     if(item?.crate)bag.toggle(true)
+     else pickup(item)
+   }
    if(code===b.reload)reload()
-   if(code===b.secondary)switchTo(0)
+   if(code===b.sidearm)switchTo(0)
+   if(code===b.secondary)switchTo(2)
    if(code===b.primary)switchTo(1)
+   if(code===b.aim&&toggleAim())pressAim()
    if(code===b.fire)queue=true
    if(code===b.optic){
      const choices=[0,...state.owned]
@@ -128,9 +162,9 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
  }
  canvas.addEventListener('contextmenu',e=>e.preventDefault())
  canvas.addEventListener('mousedown',e=>{
-   if(!playing()||document.pointerLockElement!==canvas)return
+   if(!playing()||player.air||player.crossing||document.pointerLockElement!==canvas)return
    if(e.button===0){care.cancel();fire=queue=true}
-   if(e.button===2)aim=true
+   if(e.button===2)pressAim()
  })
  window.addEventListener('mouseup',e=>{if(e.button===0)fire=false;if(e.button===2)aim=false})
  document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement!==canvas)pause()})
@@ -170,6 +204,7 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
  }
  let segment=null
  function newRound(){
+   glass.reset()
    for(const h of state.slots)if(h)h.rounds=balance[h.id][0]
    for(const s of shots)s.m.visible=false
    shots.length=0;loading=delay=rest=vertical=lateral=state.lift=state.drift=state.kick=0
@@ -188,10 +223,10 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
  let lastHud=''
  function display(){
    const h=held(),id=h.id,[cap,pool]=balance[id],opt=activeOptic()
-   const stamp=[id,h.rounds,state.stock[pool],opt,!!loading,state.slots[1]?.id,state.near?.id,player.grounded,used(state),...state.gear.map(o=>o?.id)].join('/')
+   const stamp=[id,h.rounds,state.stock[pool],opt,!!loading,state.active,state.lastPrimary,state.slots[1]?.id,state.slots[2]?.id,state.near?.id,state.near?.crate?.number,state.near?.crate?.contents.length,player.grounded,used(state),...state.gear.map(o=>o?.id+':'+o?.durability)].join('/')
    if(stamp!==lastHud){
      lastHud=stamp
-     const primary=state.slots[1]
+     const slot=destination()
      el('gunTitle').textContent=labels[id]
      el('mode').textContent=types[id]+'  /  '+(id>=1&&id<=4?'AUTO':'SINGLE')+'  ·  '+(opt?labels[opt]:'Standard')
      el('counter').textContent=String(h.rounds).padStart(2,'0')
@@ -199,13 +234,18 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
      el('reserve').textContent='/ '+state.stock[pool]
      el('pool').textContent=loading?'Reloading':labels[pool]
      el('pips').style.width=100*h.rounds/cap+'%'
-     el('primaryName').textContent=primary?labels[primary.id]:'Empty'
-     el('primarySlot').classList.toggle('selected',!!state.active)
+     for(const [i,name] of [[1,'primary'],[2,'secondary']]){
+       const item=state.slots[i]
+       el(name+'Name').textContent=item?labels[item.id]:'Empty'
+       el(name+'Slot').classList.toggle('selected',state.active===i)
+     }
      el('sideSlot').classList.toggle('selected',!state.active)
-     el('loadout').textContent=used(state)+'/'+limit(state)+'   ·   Helmet '+(state.gear[1]?tier(state.gear[1].id):'–')+'   ·   Vest '+(state.gear[2]?tier(state.gear[2].id):'–')
+     const armor=o=>!o?'–':o.durability?tier(o.id)+' ('+Math.ceil(100*o.durability/durability(o.id))+'%)':'Broken'
+     el('loadout').textContent=used(state)+'/'+limit(state)+'   ·   Helmet '+armor(state.gear[1])+'   ·   Vest '+armor(state.gear[2])
      const o=state.near
      el('pickup').hidden=!o
-     if(o)el('itemText').textContent=(o.id<8&&primary?'Swap  ':o.id>=12&&o.id<=20?'Wear  ':'Pick up  ')+labels[o.id]+(o.id<8?'   ·   '+types[o.id]+' / '+labels[balance[o.id][1]]:'')
+     if(o?.crate)el('itemText').textContent='Loot crate  ·  '+o.crate.contents.length+' left'
+     else if(o)el('itemText').textContent=(o.id<8?(state.slots[slot]?'Replace '+slot+' · ':'Take '+slot+' · '):o.id>=12&&o.id<=20?'Wear  ':'Pick up  ')+labels[o.id]+(o.id<8?'   ·   '+types[o.id]+' / '+labels[balance[o.id][1]]:'')
    }
    el('dot').hidden=state.aim>.65
    el('reloadProgress').style.transform='scaleX('+(loading?1-loading/1.1:0)+')'
@@ -215,7 +255,9 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
    heldTime+=dt;flash-=dt;delay=Math.max(0,delay-dt);swap=Math.max(0,swap-dt)
    recoil(dt)
    if(loading){
+     const prior=loading
      loading=Math.max(0,loading-dt)
+     if(prior>.43&&loading<=.43)audio.fx('click')
      if(!loading){
        const [cap,pool]=balance[h.id],n=Math.min(cap-h.rounds,state.stock[pool])
        h.rounds+=n;state.stock[pool]-=n;audio.fx('equip')
@@ -223,22 +265,31 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
    }
    if(care.active&&(keys.has(b.run)||b.run==='ShiftLeft'&&!Object.values(b).includes('ShiftRight')&&keys.has('ShiftRight')))care.cancel()
    care.update(dt)
-   const aiming=!care.active&&(aim||keys.has(b.aim))&&!loading&&!swap
+   const aiming=wantsAim()
    state.aim+=((aiming?1:0)-state.aim)*(1-Math.exp(-dt*22))
    el('notice').style.visibility=el('pickup').style.visibility=state.aim>.5?'hidden':'visible'
    notice-=dt;if(notice<=0)el('notice').hidden=true
    refresh-=dt
    if(refresh<=0){state.near=loot.closest(player,state.owned);refresh=.095}
    const automatic=h.id>=1&&h.id<=4
-   if(!care.active&&!loading&&!delay&&!swap&&(queue||automatic&&(fire||keys.has(b.fire))))launch()
+   if(!player.crossing&&!care.active&&!loading&&!delay&&!swap&&(queue||automatic&&(fire||keys.has(b.fire))))launch()
    queue=false
-   fly(dt);display()
+   fly(dt);glass.update(dt);display()
+ }
+ // The scene and lens share one breathing offset. Keep the saved view
+ // angle unchanged so releasing aim never accumulates drift.
+ const breath={pitch:0,yaw:0}
+ function sway(){
+   const t=heldTime,amount=state.aim**2*(1+.25*Math.min(2,player.motion||0))
+   breath.pitch=amount*(.00143*Math.sin(t*2.08)+.00031*Math.sin(t*3.67))
+   breath.yaw=amount*(.00118*Math.cos(t*1.49)+.00028*Math.sin(t*3.31))
+   return breath
  }
  function zoom(){return 1+state.aim*(activeOptic()===11?3:activeOptic()===10?.48:.23)}
  function viewZoom(){return 1+state.aim*(activeOptic()===11?0:activeOptic()===10?.23:.16)}
  function draw(renderer,speed,steps){
-   const dip=care.active?care.dip:loading?Math.sin(loading*Math.PI/1.1):swap/.23
-   equipmentView.render(renderer,camera,held().id,activeOptic(),state.aim,steps+heldTime*.22,Math.min(1,speed/4)*cfg.bob/100,state.kick,dip,flash)
+   const dip=Math.max(player.tuck,care.active?care.dip:swap/.23)
+   equipmentView.render(renderer,camera,held().id,activeOptic(),state.aim,steps+heldTime*.22,Math.min(1,speed/4)*cfg.bob/100,state.kick,dip,flash,loading?1-loading/1.1:0,player.grounded?0:player.vy)
  }
- return {state,bag,recovery:care,newRound,onSegment:fn=>segment=fn,absorb:(slot,n)=>absorb(state,slot,n),shots,loot,decals,press,pause,zoom,viewZoom,equipmentView,draw,update,trace}
+ return {openings:glass.openings,say,state,bag,slow,sway,recovery:care,newRound,onSegment:fn=>segment=fn,absorb:(slot,n)=>absorb(state,slot,n),shots,loot,decals,press,pause,zoom,viewZoom,equipmentView,draw,update,trace}
 }

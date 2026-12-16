@@ -19,7 +19,7 @@ try{
    return [game.state.slots,items.length,[...new Set(items.map(o=>o.id))].sort((a,b)=>a-b),items.every(o=>valid(o.x,o.z)),items.slice(0,5).map(o=>[o.id,Math.hypot(o.x-player.x,o.z-player.z)])]
  })
  console.log(check)
- assert.deepEqual(check[0],[{id:0,rounds:14},null])
+ assert.deepEqual(check[0],[{id:0,rounds:14},null,null])
  assert.deepEqual(check[2],Array.from({length:24},(_,i)=>i+1))
  assert(check[1]>2000)
  assert(check[3])
@@ -64,9 +64,9 @@ try{
  const action=k=>page.locator('[data-action="'+k+'"]').first().click({timeout:2600})
  await action('drop-12')
  assert(await page.evaluate(()=>testWorld.game.state.gear[0]?.id===12))
- await action('sight-10')
+ await action('sight-10-1')
  assert.equal(await page.evaluate(()=>testWorld.game.state.optic),0)
- await action('sight-11')
+ await action('sight-11-1')
  assert.equal(await page.evaluate(()=>testWorld.game.state.optic),11)
  await action('drop-15')
  assert(await page.evaluate(()=>!testWorld.game.state.gear[1]))
@@ -79,12 +79,12 @@ try{
  assert.deepEqual(await page.evaluate(()=>{
    const {game}=testWorld
    return [game.absorb(1,20),game.absorb(2,20),game.state.gear[2].durability]
- }),[9,9,119])
+ }),[9,9,230])
  await page.keyboard.press('i')
  await page.locator('#trial').focus()
  await page.keyboard.press('End')
  assert((await page.locator('#trialResult').innerText()).includes('absorbs 55'))
- assert.equal(await page.evaluate(()=>testWorld.game.state.gear[1].durability),119)
+ assert.equal(await page.evaluate(()=>testWorld.game.state.gear[1].durability),210)
  await page.locator('#invTitle').click()
  await shot('inventory')
  assert(await page.evaluate(()=>new Set(Array.from(document.querySelectorAll('#inventory img'),img=>img.src)).size>=9))
@@ -109,7 +109,25 @@ try{
  console.log('After burst',auto);assert(auto[0]<24&&auto[1]>2&&auto[2]>.065)
  for(let i=2;i<=7;i++){
    await collect(i)
-   assert.equal(await page.evaluate(()=>testWorld.game.state.slots[1].id),i)
+   assert.equal(await page.evaluate(()=>testWorld.game.state.slots[2].id),i)
+   assert.equal(await page.evaluate(()=>testWorld.game.state.slots[1].id),1)
+   if(i===2){
+     await page.keyboard.press('Tab')
+     await action('slot-0')
+     await action('sight-10-2')
+     await action('sight-11-1')
+     assert.deepEqual(await page.evaluate(()=>[testWorld.game.state.active,...testWorld.game.state.optics]),[0,0,11,10])
+     await action('sight-10-1')
+     await action('sight-11-2')
+     await action('slot-2')
+     await action('swap-primaries')
+     assert.deepEqual(await page.evaluate(()=>{const s=testWorld.game.state;return [s.active,s.slots[2].rounds,s.optics]}),[1,auto[0],[0,11,10]])
+     await action('slot-2')
+     await shot('three-slots')
+     await action('swap-primaries')
+     await action('slot-2')
+     await page.keyboard.press('Tab')
+   }
  }
  await page.keyboard.press('Home')
  await page.waitForTimeout(320)
@@ -119,11 +137,13 @@ try{
  assert(await page.evaluate(()=>testWorld.game.state.aim>.9))
  await page.mouse.down();await page.waitForTimeout(1150);await page.mouse.up()
  await page.mouse.up({button:'right'})
- assert.equal(await page.evaluate(()=>testWorld.game.state.slots[1].rounds),4)
- await page.keyboard.press('2')
+ assert.equal(await page.evaluate(()=>testWorld.game.state.slots[2].rounds),4)
+ await page.keyboard.press('3')
  assert.equal(await page.evaluate(()=>testWorld.game.state.active),0)
  await page.keyboard.press('1')
  assert.equal(await page.evaluate(()=>testWorld.game.state.active),1)
+ await page.keyboard.press('2')
+ assert.equal(await page.evaluate(()=>testWorld.game.state.active),2)
  const flight=await page.evaluate(()=>{
    const {game,camera}=testWorld
    camera.rotation.set(.45,0,0)
@@ -141,7 +161,7 @@ try{
  await page.waitForFunction(()=>!!document.pointerLockElement,null,{timeout:3500})
  await page.keyboard.press('m')
  await page.keyboard.press('b')
- assert.equal(await page.evaluate(()=>testWorld.game.state.slots[1].rounds),3)
+ assert.equal(await page.evaluate(()=>testWorld.game.state.slots[2].rounds),3)
  assert.deepEqual(errors,[])
  console.log('Ground gear, ammo, pickups, reload, automatic and single fire, optics, pointer lock, impact marks and menus passed.')
 }finally{await browser.close()}

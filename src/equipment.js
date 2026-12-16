@@ -270,14 +270,12 @@ export function equipment(){
  const glint=new T.PointLight(0xffb664,.2,.9)
  const visor=optics()
  let shown=''
- function render(renderer,camera,id,optic,aim,phase,pace,kick,dip,burst){
+ function render(renderer,camera,id,optic,aim,phase,pace,kick,dip,burst,reload,air){
 
    if(shown!==id+':'+optic){
      shown=id+':'+optic;rig.clear()
-     rig.add(models[id].clone(),right)
+     rig.add(models[id].clone(),right,left)
      if(id){
-       left.position.set(0,0,-.28)
-       rig.add(left)
        if(optic){
          const scope=models[optic].clone();scope.position.set(0,optic===11?.117:.104,-.066);rig.add(scope)
          scope.add(optic===11?visor.lens:visor.dot)
@@ -296,6 +294,26 @@ export function equipment(){
      mix(id?-.146:-.105,-height,t)+Math.cos(phase*2)*pace*.006*(1-t)+kick*.009-.25*dip,
      mix(id?-.492:-.508,pull,t)+kick*mix(.038,.006,t))
    rig.rotation.set(.078*(1-t)+kick*mix(.152,.028,t)-.49*dip,.155*(1-t)+.032*sway,-.09*(1-t)+.024*sway-.44*dip+kick*.017)
+   // Keyframe the overlay and free hand separately, including a short
+   // settling movement. Use game time so pauses freeze the whole pose.
+   const ramp=(a,b)=>T.MathUtils.smoothstep(reload,a,b)
+   const cant=ramp(0,.24)-ramp(.72,1)
+   const reach=ramp(.12,.38)-ramp(.55,.78)
+   const tap=ramp(.54,.62)-ramp(.62,.71)
+   const settle=ramp(.74,.87)-ramp(.87,1)
+   rig.rotation.z+=.64*cant-.07*settle
+   rig.rotation.y+=.36*cant
+   rig.rotation.x+=.14*cant+.045*tap-.026*settle
+   rig.position.x+=.039*cant
+   rig.position.z+=.051*cant-.009*tap
+   rig.position.y-=.036*cant-.018*tap
+   left.visible=!!id||reload>0
+   left.position.set(-.073*reach-.022*cant,
+     -.194*reach-.043*cant+.023*tap-(id?0:.45*(1-cant)),
+     (id?-.28+.172*cant:-.068)+.07*reach)
+   left.rotation.set(.38*reach,-.3*cant,-.53*cant+.13*tap)
+   rig.position.y-=.004*air*(1-t)
+   rig.rotation.x+=.012*air*(1-t)
    eye.aspect=camera.aspect;eye.updateProjectionMatrix()
    visor.update(renderer,camera,aim,optic===11,eye)
    renderer.autoClear=false;renderer.clearDepth();renderer.render(overlay,eye);renderer.autoClear=true

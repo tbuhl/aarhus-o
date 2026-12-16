@@ -106,6 +106,42 @@ try{
  console.log('Return fire',result)
  assert(result.hp<100&&result.worn&&result.moved>.1&&result.ended)
  await start(0)
+ await page.evaluate(()=>{
+   const {round,player,valid,camera}=testWorld,b=round.bots[0],d=4.2
+   player.p=-.16
+   const x=player.x+Math.sin(player.h)*d,z=player.z-Math.cos(player.h)*d
+   b.mesh.position.set(x,valid.floor(x,z),z)
+   b.mesh.rotation.y=-player.h
+   const end=b.mesh.position.clone();end.y+=1.13
+   if(!round.intercept(camera.position,end,200))throw Error('Missing close contact')
+ })
+ await page.waitForTimeout(70)
+ await page.screenshot({path:'checks/impact.jpg',quality:94})
+ assert.equal(await page.locator('#elimDistance').textContent(),'4 m')
+ await shot('elimination')
+ const [gun,ammo]=await page.evaluate(()=>{
+   const {game,player,round,teleport}=testWorld
+   const box=game.loot.crates[0]
+   if(!box||!box.root.parent)throw Error('Missing loot crate')
+   for(const b of round.bots)b.wait=200
+   for(let i=0;i<17;i++)round.update(.1)
+   if(!box.root.children[0].visible)throw Error('Crate not visible after fall')
+   const [gun,ammo]=box.contents
+   game.state.stock[8]=77;game.state.stock[9]=0
+   teleport(box.x-1.6*Math.sin(player.h),box.z+1.6*Math.cos(player.h),player.h*180/Math.PI,-28)
+   return [gun.id,ammo.id]
+ })
+ await shot('field-crate')
+ await page.keyboard.press('e')
+ await page.waitForSelector('#groundList .crateLabel',{timeout:3500})
+ await shot('crate')
+ const take=code=>page.locator('#groundList [data-action="take-'+code+'"]').first().click({timeout:3000})
+ await take(ammo)
+ assert.equal(await page.evaluate(()=>testWorld.game.loot.crates[0].contents[1].rounds),ammo===8?29:19)
+ await take(gun+'-1')
+ assert(await page.evaluate(id=>testWorld.game.state.slots[1].id===id&&!testWorld.game.loot.crates[0].contents.some(o=>o.id===id),gun))
+ await page.keyboard.press('Tab')
+ console.log('Elimination crate access, partial ammo and pickup passed')
  const won=await page.evaluate(()=>{
    const {round}=testWorld
    for(let j=0;j<140&&round.status.live;j++){
@@ -119,6 +155,10 @@ try{
  })
  console.log('Victory',won)
  assert(won.won&&won.score===20)
+ await page.waitForSelector('#matchMenu.victory:visible',{timeout:5000})
+ await shot('victory')
+ assert.equal(await page.evaluate(()=>testWorld.game.loot.crates.length),0)
+ assert.equal(await page.locator('#resultKills').textContent(),'20')
  assert.equal(await page.locator('#beginMatch').textContent(),'Start level 2')
  for(const i of [1,2]){
    await start(i)

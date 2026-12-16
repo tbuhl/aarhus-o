@@ -68,6 +68,7 @@ export function navigation(w,bicycles,cabins,furniture){
      props.get(j).push(item)
    }
  }
+ for(const [x,z,r,length,d,type] of w.yard)solid([x,z],r,length,d,[2.6,1.12,1.88][type])
  for(const args of furniture)solid(...args)
  for(const p of w.bollards)solid(p,0,0,0,.39,.42)
  for(const p of w.bins)solid(p,0,0,0,.96,.51)
@@ -88,11 +89,15 @@ export function navigation(w,bicycles,cabins,furniture){
  }
  for(const [p,r] of bicycles)cycle(p,r)
  w.cars.forEach((p,i)=>{
-   const {high,back,scale}=cabins[i],r=p[2]
-   solid(p,r,p[3],1.84,.93)
-   solid(at(p,r,(back+.48)*.5*scale),r,(.48-back)*scale,1.69,high+.041)
-   solid(at(p,r,.78*scale),r,.61*scale,1.66,1.30)
-   solid(at(p,r,(back-1.98)*.5*scale),r,(back+1.98)*scale,1.62,1.14)
+   const {high,back,front,belt,wind,rear,scale}=cabins[i],r=p[2]
+   solid(p,r,p[3],1.86,belt+.015)
+   solid(at(p,r,(back+front)*.5*scale),r,(front-back)*scale,1.69,high+.049)
+   for(const [a,b] of [[front,wind],[back,rear]]){
+     for(let j=0;j<3;j++){
+       const x=a+(b-a)*(j+.5)/3
+       solid(at(p,r,x*scale),r,Math.abs(b-a)*scale/3,1.66,high-.065+(belt-high+.065)*(j+.5)/3)
+     }
+   }
  })
  edges(dockMap(outer),(a,b,L,r)=>{
    for(let t=-38;t<=38;t+=4)if(Math.abs(t)>=12){
@@ -115,9 +120,9 @@ export function navigation(w,bicycles,cabins,furniture){
    }
    return h
  }
- function valid(x,z,y){
+ function valid(x,z,y,bodyHeight=1.85){
    const h=floor(x,z,y)
-   if(y!==undefined&&(h>1||y>.5)&&Math.max(h,y)+1.85>valid.ceiling(x,z,y))return false
+   if(y!==undefined&&(h>1||y>.5)&&Math.max(h,y)+bodyHeight>valid.ceiling(x,z,y))return false
    if(z>1050)return Number.isFinite(h)&&(y===undefined?h===dockFloor(x,z):h<=y+.0001)
    if(h>(y??.079)+.0001)return false
    let inside=false

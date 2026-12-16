@@ -10,7 +10,7 @@ function marker(c,x,z,h,s){
  c.shadowColor='#081621';c.shadowBlur=6;c.lineWidth=1.5;c.strokeStyle='#293434'
  c.fillStyle='#ffcf61';c.beginPath();c.moveTo(0,-13);c.lineTo(9,10);c.lineTo(0,6);c.lineTo(-9,10);c.closePath();c.fill();c.stroke();c.restore()
 }
-export function instruments(w,player,valid,teleport,pause){
+export function instruments(w,player,valid,teleport,pause,getZone){
  const base=document.createElement('canvas');base.width=base.height=4096
  const extent=2112,ox=1070,oz=640
  const c=base.getContext('2d'),scale=4096/extent
@@ -29,6 +29,10 @@ export function instruments(w,player,valid,teleport,pause){
  fill([[dockMap(outer)]],'#9caaa8')
  fill([[dockMap(inner)]],'#445257')
  fill(w.grass,'#657c68');fill(w.roads,'#36484c');fill(w.paths,'#859290')
+ for(const [x,z,r,L,d,type] of w.yard){
+   c.save();c.translate(x,z);c.rotate(r);c.fillStyle=type?'#937a58':'#c68b59'
+   c.fillRect(-L/2,-d/2,L,d);c.restore()
+ }
  for(const [x,z,r,L] of w.cars){
    c.save();c.translate(x,z);c.rotate(r);c.fillStyle='#445257';c.fillRect(-L/2,-.91,L,1.82);c.restore()
  }
@@ -38,6 +42,56 @@ export function instruments(w,player,valid,teleport,pause){
    c.fillStyle='#85ffdd';c.beginPath();c.arc(x,z,2.65,0,Math.PI*2);c.fill()
  }
  const chart=el('chart').getContext('2d'),map=el('map'),radar=el('radar').getContext('2d'),compass=el('compass').getContext('2d')
+ function rings(c,z,X,Z,k,mini){
+   const x=o=>X+o.x*k,y=o=>Z+o.z*k
+   c.save()
+   c.beginPath()
+   c.rect(-200,-200,2200,2200)
+   c.moveTo(x(z)+z.r*k,y(z));c.arc(x(z),y(z),z.r*k,0,Math.PI*2)
+   c.fillStyle='#116ec977';c.fill('evenodd')
+   c.shadowColor='#081b23';c.shadowBlur=5
+   function outline(o,color,dashed=false){
+     c.beginPath();c.arc(x(o),y(o),o.r*k,0,Math.PI*2)
+     c.lineWidth=mini?4:6;c.strokeStyle=color
+     c.setLineDash(dashed?[mini?9:17,mini?6:9]:[]);c.stroke()
+   }
+   outline(z,'#74daff')
+   if(z.next.r)outline(z.next,'#fff',true)
+   c.setLineDash([])
+   let a=x(z.end),b=y(z.end)
+   if(mini){
+     const f=Math.min(1,139/Math.max(1,Math.hypot(a,b)));a*=f;b*=f
+   }
+   c.fillStyle='#a2ffcd';c.strokeStyle='#1d6458';c.lineWidth=mini?3:5
+   c.beginPath();c.arc(a,b,mini?9:16,0,Math.PI*2);c.fill();c.stroke()
+   c.restore()
+ }
+ function island(z){
+   const k=1800/1540,X=900+30*k,Z=900-130*k,c=chart
+   c.drawImage(base,(ox-800)*scale,(oz-640)*scale,1540*scale,1540*scale,0,0,1800,1800)
+   c.save();c.lineWidth=2;c.strokeStyle='#b8f5ff24'
+   for(let i=0;i<1800;i+=100*k){
+     c.beginPath();c.moveTo(i,0);c.lineTo(i,1800);c.moveTo(0,i);c.lineTo(1800,i);c.stroke()
+   }
+   c.font='32px Barlow';c.textAlign='center';c.shadowColor='#061720';c.shadowBlur=6
+   for(const [name,x,y] of places.slice(0,8)){
+     c.fillStyle='#f1f8ff';c.fillText(name,X+x*k,Z+y*k-22)
+   }
+   c.fillStyle='white';c.fillText('N',1700,135);c.fillRect(1698,58,4,36)
+   c.fillRect(65,1720,200*k,4);c.fillText('200 m',65+100*k,1703)
+   c.restore()
+   rings(c,z,X,Z,k,false)
+   if(player.route){
+     const {a,b,site}=player.route
+     c.save();c.lineWidth=6;c.strokeStyle='#ffcf61';c.setLineDash([22,16])
+     c.beginPath();c.moveTo(X+a.x*k,Z+a.z*k);c.lineTo(X+b.x*k,Z+b.z*k);c.stroke()
+     c.setLineDash([])
+     if(site){c.beginPath();c.arc(X+site.x*k,Z+site.z*k,23,0,2*Math.PI);c.stroke()}
+     c.restore()
+   }
+   marker(c,X+player.x*k,Z+player.z*k,player.h,2.38)
+   el('zoneDetails').textContent='Phase '+z.phase+' / 6   ·   '+Math.round(Math.hypot(z.end.x-player.x,z.end.z-player.z))+' m to finish'
+ }
  function overview(){
    const c=chart,k=1800/extent
    c.drawImage(base,0,0,1800,1800)
@@ -56,19 +110,35 @@ export function instruments(w,player,valid,teleport,pause){
    c.beginPath();c.arc(px,pz,42,0,Math.PI*2);c.strokeStyle='#ffffff';c.lineWidth=4;c.stroke()
    marker(c,px,pz,player.h,1.95)
  }
+ let recapture=false
  function toggle(show=map.hidden){
+   if(show===!map.hidden)return
    pause()
    map.hidden=!show
-   if(!show)el('view').focus()
-   if(show){document.exitPointerLock?.();el('mapHelp').textContent='Choose a landmark or click a walkable spot to move there.';overview()}
+   const canvas=el('view')
+   if(!show){
+     canvas.focus()
+     if(recapture&&document.pointerLockElement!==canvas)canvas.requestPointerLock?.()?.catch(()=>{})
+     recapture=false
+   }
+   if(show){
+     recapture=document.pointerLockElement===canvas
+     document.exitPointerLock?.()
+     const zone=getZone()
+     el('zoneLegend').hidden=!zone;map.classList.toggle('inMatch',!!zone)
+     el('mapHelp').textContent=zone?'Match paused. Stay inside the blue circle as it shrinks toward the green point.':'Choose a landmark or click a walkable spot to move there.'
+     if(zone)island(zone)
+     else overview()
+   }
  }
- function jump(i){teleport(...places[i].slice(1));toggle(false)}
+ function jump(i){if(getZone())return;teleport(...places[i].slice(1));toggle(false)}
  places.forEach(([name],i)=>{
    const b=document.createElement('button');b.innerHTML='<b>'+String(i+1).padStart(2,'0')+'</b>'+name
    b.onclick=()=>jump(i);el('options').append(b)
  })
  el('open').onclick=el('radar').onclick=()=>toggle(true);el('close').onclick=()=>toggle(false)
  el('chart').onclick=e=>{
+   if(getZone())return
    const rect=e.target.getBoundingClientRect(),x=(e.clientX-rect.left)*extent/rect.width-ox,z=(e.clientY-rect.top)*extent/rect.height-oz
    const i=places.findIndex(([,a,b])=>Math.hypot(a-x,b-z)<30)
    if(i>=0)jump(i)
@@ -83,6 +153,11 @@ export function instruments(w,player,valid,teleport,pause){
    radar.globalAlpha=.91;radar.fillStyle='#102431';radar.fillRect(-170,-170,340,340)
    radar.drawImage(base,scale*(x+ox)-215,scale*(z+oz)-215,430,430,-170,-170,340,340)
    radar.globalAlpha=1
+   const zone=getZone()
+   if(zone){
+     const k=scale*340/430
+     rings(radar,zone,-x*k,-z*k,k,true)
+   }
    radar.save();radar.rotate(h);radar.fillStyle='#ffdf8233';radar.beginPath();radar.moveTo(0,0);radar.arc(0,0,130,-2.16,-.98);radar.fill();radar.restore()
    radar.lineWidth=5;radar.strokeStyle='#e9f4f3c9';radar.stroke(new Path2D('M155 0 A155 155 0 1 1 -155 0 A155 155 0 1 1 155 0'))
    marker(radar,0,0,h,1.94);radar.fillStyle='white';radar.font='bold 27px Barlow';radar.textAlign='center';radar.shadowColor='black';radar.shadowBlur=5;radar.fillText('N',0,-119);radar.restore()
@@ -99,10 +174,17 @@ export function instruments(w,player,valid,teleport,pause){
      compass.fillRect(x-1,58,i%15===0?3:2,i%15===0?15:8)
    }
    compass.globalAlpha=1;compass.fillStyle='#ffcf61';compass.beginPath();compass.moveTo(-8,96);compass.lineTo(0,80);compass.lineTo(8,96);compass.fill();compass.restore()
+   if(zone){
+     const dir=Math.atan2(zone.end.x-x,z-zone.end.z)-h
+     const offset=Math.atan2(Math.sin(dir),Math.cos(dir))*180/Math.PI*6.5
+     compass.save();compass.translate(360+Math.max(-335,Math.min(335,offset)),68)
+     compass.rotate(Math.PI*.25);compass.fillStyle='#a2ffcd';compass.fillRect(-6,-6,12,12)
+     compass.restore()
+   }
    if(t-lastPlaceCheck<120)return
    lastPlaceCheck=t
-   el('speed').textContent=(speed*3.6).toFixed(1)+' KM/H'
-   el('gait').textContent=!player.grounded?'JUMPING':speed>3.1?'RUNNING':speed>.12?'WALKING':'ON FOOT'
+   el('speed').textContent=((player.air==='plane'?84.14:player.air?-player.vy:speed)*3.6).toFixed(1)+' KM/H'
+   el('gait').textContent=player.air?player.air.toUpperCase():player.crossing&&!player.crossing.jumping?'VAULTING':!player.grounded?'JUMPING':player.crouched?'CROUCHED':speed>3.1?'RUNNING':speed>.12?'WALKING':'ON FOOT'
    let name='Aarhus Ø',min=Infinity
    for(const [street,p] of w.streets)edges(p,(a,b,len)=>{
      let u=Math.min(1,Math.max(0,((x-a[0])*(b[0]-a[0])+(z-a[1])*(b[1]-a[1]))/(len*len)))
@@ -114,7 +196,7 @@ export function instruments(w,player,valid,teleport,pause){
      const d=dist([x,z],[a,b]);if(d<min){min=d;name=label}
    }
    const inside=valid.building(x,z)
-   el('place').textContent=inside?((w.blocks[inside.i]?.[1]||((z>1050)?'Dokk1':'Aarhus Ø'))+' · Ground floor'):z>1050?(player.y>=6.8?'Dokk1 walkway':'Dokk1 plaza'):name
+   el('place').textContent=player.air?'Aarhus Ø':inside?((w.blocks[inside.i]?.[1]||((z>1050)?'Dokk1':'Aarhus Ø'))+' · Ground floor'):z>1050?(player.y>=6.8?'Dokk1 walkway':'Dokk1 plaza'):name
  }
  return {toggle,update}
 }

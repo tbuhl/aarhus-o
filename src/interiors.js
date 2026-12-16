@@ -104,7 +104,11 @@ export function interiors(w){
            const top=high-.23,edge=Math.min(.46,d*.14)
            band(x,t,0,sill);band(x,t,top,ceiling)
            band(x,x+edge,sill,top);band(t-edge,t,sill,top)
-           glazing.wall(u(x+edge),u(t-edge),sill,top)
+           // A frame separates the two lower panes and the two transoms.
+           for(const [a,b] of [[x+edge,m],[m,t-edge]]){
+             glazing.wall(u(a),u(b),sill,top-.43)
+             glazing.wall(u(a),u(b),top-.43,top)
+           }
            for(const b of [x+edge,m,t-edge])box(u(b),.5*(sill+top),.081,top-sill,.14,r,frame)
            for(const y of [sill,top,top-.43])box(u(m),y,d-edge*2,.089,.16,r,frame)
            box(u(m,.035),sill-.032,d-edge*2+.2,.08,.28,r,pine)

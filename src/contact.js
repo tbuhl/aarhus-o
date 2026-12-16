@@ -33,7 +33,7 @@ export function contact(water,trees){
        if(m.isInstancedMesh){m.getMatrixAt(j,matrix);matrix.premultiply(m.matrixWorld)}
        else matrix.copy(m.matrixWorld)
        box.copy(g.boundingBox).applyMatrix4(matrix)
-       if(box.getSize(a).lengthSq()>.0004)put({g,matrix:matrix.clone()})
+       if(box.getSize(a).lengthSq()>.0004)put({g,matrix:matrix.clone(),instance:j})
      }
    }else{
      const n=g.index?.count??g.attributes.position.count
@@ -56,7 +56,7 @@ export function contact(water,trees){
  return function trace(start,end){
    visit++
    ray.origin.copy(start);ray.direction.subVectors(end,start)
-   let limit=ray.direction.length(),found=false
+   let limit=ray.direction.length(),found=false,pane=0
    if(!limit)return null
    ray.direction.normalize()
    const x0=cell(Math.min(start.x,end.x)),x1=cell(Math.max(start.x,end.x))
@@ -72,7 +72,9 @@ export function contact(water,trees){
          proxy.geometry=o.g;proxy.matrixWorld.copy(o.matrix)
          caster.far=limit;results.length=0;proxy.raycast(caster,results)
          for(const r of results)if(r.distance<=limit){
-           limit=r.distance;point.copy(r.point)
+           const id=o.g.userData.carPane?.(o.instance,r.faceIndex)??0
+           if(id<0)continue
+           pane=id;limit=r.distance;point.copy(r.point)
            normal.copy(r.face.normal).applyNormalMatrix(normalMatrix.getNormalMatrix(o.matrix));found=true
          }
        }else{
@@ -80,13 +82,15 @@ export function contact(water,trees){
          if(!ray.intersectTriangle(a,b,c,false,hit))continue
          const d=hit.distanceTo(start)
          if(d>limit)continue
-         limit=d;point.copy(hit);T.Triangle.getNormal(a,b,c,normal);found=true
+         const id=o.g.userData.paneAt?.(o.i,hit,a,b,c)??0
+         if(id<0)continue
+         pane=id;limit=d;point.copy(hit);T.Triangle.getNormal(a,b,c,normal);found=true
        }
      }
    }
    if(!found)return null
    if(normal.dot(ray.direction)>0)normal.negate()
-   return {point:point.clone(),normal:normal.clone()}
+   return {point:point.clone(),normal:normal.clone(),pane}
  }
 }
 const normalMatrix=new T.Matrix3()

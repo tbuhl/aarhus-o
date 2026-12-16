@@ -67,11 +67,11 @@ export function groundShade(world){
    f.addColorStop(0,'rgba(0,0,0,.58)');f.addColorStop(.4,'rgba(0,0,0,.18)');f.addColorStop(1,'rgba(0,0,0,0)')
    ctx.fillStyle=f;ctx.fillRect(-2,-2,4,4);ctx.restore()
  }
- for(const [x,z,r,L] of world.cars){
+ for(const [x,z,r,L,d=1.98] of [...world.yard,...world.cars]){
    ctx.save();ctx.translate(x,z);ctx.rotate(r)
    for(const [padding,alpha] of [[.72,.05],[.48,.08],[.3,.14],[.14,.28],[-.04,.45],[-.18,.32]]){
      ctx.fillStyle='rgba(0,0,0,'+alpha+')';ctx.beginPath()
-     ctx.roundRect(-L/2-padding,-.99-padding,L+2*padding,1.98+2*padding,.38);ctx.fill()
+     ctx.roundRect(-L/2-padding,-d/2-padding,L+2*padding,d+2*padding,.38);ctx.fill()
    }
    ctx.restore()
  }
@@ -116,6 +116,7 @@ export function facade(style){
  const [id,tint,width,height]=styles[style]
  const m=surface(id,tint,.76,.35)
  m.side=T.DoubleSide
+ m.userData.panes={width,height}
  m.customProgramCacheKey=()=>style
  m.onBeforeCompile=s=>{
    s.uniforms.skyTex={value:scene.background}

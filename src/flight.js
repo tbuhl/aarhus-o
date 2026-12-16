@@ -5,7 +5,7 @@ import {vec} from './geometry.js'
 // continuous path, with short sweeps so a long frame cannot skip scenery.
 const pace={sidearm:292,standard:466,precision:535,long:590}
 export function shot(origin,dir,style,power){
- return {p:origin.clone(),velocity:dir.clone().normalize().multiplyScalar(pace[style]),age:0,power}
+ return {style,origin:origin.clone(),p:origin.clone(),velocity:dir.clone().normalize().multiplyScalar(pace[style]),age:0,power}
 }
 export function travel(s,dt,trace,intercept,decals){
  const end=vec()
@@ -21,7 +21,7 @@ export function travel(s,dt,trace,intercept,decals){
    s.velocity.y-=12*step
    s.age+=h
    const wall=trace(s.p,end)
-   if(intercept?.(s.p,wall?.point||end,s.power))return false
+   if(intercept?.(s.p,wall?.point||end,s.power,s))return false
    if(wall){
      if(wall.point.y> -1.42)decals.add(wall)
      return false
@@ -50,8 +50,16 @@ export function bodyContact(from,to,mesh,limit=Infinity){
  for(const hit of hits){
    const ranges=hit.object.userData.zones
    const zone=ranges?.find(([end])=>hit.faceIndex<end)?.[1]
-   if(zone)return {zone,distance:hit.distance}
+   if(zone)return {zone,distance:hit.distance,point:hit.point}
  }
 }
-export const points=(zone,power)=>Math.round(power*({head:2.45,body:1,arm:.57,leg:.69}[zone]))
+// Map-scale game curves. Sample the contact itself, independent of frame
+// rate and of any position or equipment change since the shot was created.
+const fadeLength={sidearm:82,standard:173,precision:248,long:332}
+export function points(zone,power,path,contact){
+ const d=path?.origin?path.origin.distanceTo(contact):0
+ const t=Math.max(0,d-8)/(fadeLength[path?.style]||fadeLength.standard)
+ const scale=.46+.54/(1+t)
+ return Math.max(1,Math.round(power*scale*({head:2.45,body:1,arm:.57,leg:.69}[zone])))
+}
 

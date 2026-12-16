@@ -57,6 +57,16 @@ try{
  }
  await page.keyboard.press('Home')
  assert(await page.evaluate(()=>testWorld.world.cars.length>100&&testWorld.world.cars.every(([x,z])=>!testWorld.valid(x,z))))
+ const cover=await page.evaluate(()=>{
+   const {game,world,valid,camera}=testWorld
+   return world.yard.map(([x,z,r,L,d,type])=>{
+     const side=s=>camera.position.clone().set(x-s*Math.sin(r),1,z+s*Math.cos(r))
+     const h=game.trace(side(d/2+.5),side(-d/2-.5))
+     return !valid(x,z)&&Math.abs(valid.floor(x,z)-[2.6,1.12,1.88][type])<.01&&!!h
+   })
+ })
+ console.log('Cargo collision',cover.filter(Boolean).length,cover.length)
+ assert(cover.length>90&&cover.every(Boolean))
  const jump=await page.evaluate(()=>{
     const {advance,player,keys}=testWorld
     const press=()=>{window.dispatchEvent(new KeyboardEvent('keydown',{code:'Space'}));keys.clear()}
@@ -66,6 +76,19 @@ try{
     return [peak,player.y,player.vy]
  })
  assert(jump[0]>1.18&&jump[0]<1.21&&jump[1]===0&&jump[2]===0)
+ const stance=await page.evaluate(()=>{
+   const {keys,player,advance}=testWorld
+   const press=()=>window.dispatchEvent(new KeyboardEvent('keydown',{code:'ControlLeft'}))
+   press();keys.add('KeyW');keys.add('ShiftLeft')
+   let speed
+   for(let i=0;i<60;i++)speed=advance(1/60)
+   const crouch=player.duck
+   keys.clear();press()
+   for(let i=0;i<60;i++)advance(1/60)
+   return [crouch,speed,player.duck]
+ })
+ console.log('Crouch, movement and stand',stance)
+ assert(stance[0]>.99&&stance[1]>1&&stance[1]<=1.2&&stance[2]<.01)
  const traversal=await page.evaluate(()=>{
    const {keys,player,advance,world,valid,teleport,places}=testWorld
    function sprint(n){
@@ -84,6 +107,10 @@ try{
      const yaw=180+r*180/Math.PI,offset=()=>(player.z-z)*c-(player.x-x)*s
      place(point(-4),yaw);sprint(42)
      const blocked=offset()
+     window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyX'}))
+     if(!player.crossing)throw Error('Missing bench vault')
+     for(let i=0;i<60;i++)advance(1/60)
+     if(!player.grounded||offset()<.54)throw Error('Bench vault landing')
      place(point(-4),yaw);sprint(15)
      window.dispatchEvent(new KeyboardEvent('keydown',{code:'Space'}))
      sprint(62)

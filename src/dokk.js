@@ -31,6 +31,7 @@ function cladding(){
 }
 function curtainWall(){
  const m=new T.MeshStandardMaterial({color:0x314d55,metalness:.4,roughness:.19,side:T.DoubleSide})
+ m.userData.panes={width:1,height:1,band:true}
  m.onBeforeCompile=s=>{
    s.uniforms.harbourSky={value:scene.background}
    s.vertexShader='varying vec3 worldP;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nworldP=position;')

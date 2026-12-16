@@ -1,5 +1,9 @@
 import * as T from 'three'
 import {shot,travel,bodyContact,points} from './flight.js'
+import {insertion} from './drop.js'
+import {circle,clock,duration,boundary,margin} from './royale.js'
+import {absorb,durability} from './inventory.js'
+import {feedback} from './feedback.js'
 import {runners} from './runners.js'
 import {routes} from './routes.js'
 import {scene,vec} from './geometry.js'
@@ -10,23 +14,37 @@ const levels=[
  {count:30,name:'Normal',speed:2.68,delay:3.64,scatter:1.75,hp:100,power:16,range:30},
  {count:40,name:'Hard',speed:3.38,delay:2.9,scatter:1.32,hp:100,power:20,range:35}
 ]
-export function match({player,valid,trace,audio,game,canvas,stop}){
+const royaleLevels=levels.map((l,i)=>({...l,count:[40,60,100][i],name:['Easy','Medium','Hard'][i]}))
+// Only the third battle royale tier gets the faster decision loop.
+Object.assign(royaleLevels[2],{expert:true,range:49,delay:2.38,scatter:1.04,speed:3.64})
+function botGear(){
+ const item=id=>({id,durability:durability(id)})
+ const level=()=>Math.floor(Math.random()**1.5*3)
+ return [null,item(15+level()),item(18+level())]
+}
+export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetIsland}){
  const root=new T.Group(),create=runners()
  scene.add(root)
  const bots=[],bolts=[]
+ const drop=insertion({player,bots,cfg,keys,game,audio,create})
  let choice=0,mode=levels[0],target=mode.count,paths,repath=0
- const avatar=create(-1)
- const status=game.state.vitals
+ const avatar=create(-1),wall=boundary()
+ let royale=false,islandPaths=null,stormTick=0,preparing=false
+ const status=game.state.vitals,effects=feedback()
+ let ending=0
  let dealt=0,taken=0
- function receive(from,to,power){
-   const impact=bodyContact(from,to,avatar.mesh)
+ function receive(from,to,power,path){
+   const impact=player.air?null:bodyContact(from,to,avatar.mesh)
+   if(royale&&intercept(from,to,power,path,impact?.distance))return true
    if(!impact)return false
    const zone=impact.zone,slot=zone==='head'?1:zone==='body'?2:0
-   const raw=points(zone,power),loss=game.absorb(slot,raw)
+   const before=slot&&game.state.gear[slot]?.durability
+   const raw=points(zone,power,path,impact.point),loss=game.absorb(slot,raw)
+   const broken=before&&!game.state.gear[slot]?.durability
    status.hp=Math.max(0,status.hp-loss)
    flash=.36;taken=1.6
-   el('received').textContent=zone+'   −'+loss+' HP'+(loss<raw?'   ·   '+(raw-loss)+' blocked':'')
-   audio.fx('shot',.32)
+   el('received').textContent=zone+'   −'+loss+' HP'+(loss<raw?'   ·   '+(raw-loss)+' blocked':'')+(broken?(slot===1?' · Helmet lost':' · Vest broken'):'')
+   audio.fx('hurt')
    return true
  }
  let elapsed=0,flash=0,hit=0,lastText='',lastPing=0
@@ -35,25 +53,50 @@ export function match({player,valid,trace,audio,game,canvas,stop}){
  function select(i){
    choice=i
    Array.from(picker.children).forEach((btn,j)=>btn.setAttribute('aria-pressed',j===i))
-   el('beginMatch').textContent='Start level '+(i+1)
+   el('beginMatch').textContent=royale?'Start battle royale':'Start level '+(i+1)
  }
- levels.forEach(({count,name},i)=>{
-   const btn=document.createElement('button')
-   btn.innerHTML='<small>LEVEL 0'+(i+1)+'</small><strong>'+name+'</strong><span>'+count+' opponents</span>'
-   btn.onclick=()=>select(i)
-   picker.append(btn)
- })
- select(0)
- const pos=()=>vec(player.x,player.y+1.32,player.z)
+ function choose(br){
+   if(preparing||status.live)return
+   royale=br
+   el('classicMode').setAttribute('aria-pressed',!br)
+   el('royaleMode').setAttribute('aria-pressed',br)
+   picker.replaceChildren()
+   ;(br?royaleLevels:levels).forEach(({count,name},i)=>{
+     const btn=document.createElement('button')
+     btn.innerHTML='<small>LEVEL 0'+(i+1)+'</small><strong>'+name+'</strong><span>'+count+(br?' bots':' opponents')+'</span>'
+     btn.onclick=()=>select(i)
+     picker.append(btn)
+   })
+   el('matchCopy').textContent=br?
+    'Jump from the plane and steer to the island. Press your jump key again to deploy early. The parachute opens automatically at 112 m. Last survivor wins within 10 minutes.':
+    'Opponents start on reachable ground within 200 m. Defeat them all to win. Your gear carries over and loaded rounds refresh.'
+   select(choice)
+ }
+ el('classicMode').onclick=()=>choose(false)
+ el('royaleMode').onclick=()=>choose(true)
+ choose(false)
+ const pos=()=>vec(player.x,player.y+1.32-.46*Math.max(player.duck,player.tuck),player.z)
  function refresh(){
    el('roundHud').hidden=!status.live
-   el('radar').style.pointerEvents=status.live?'none':'auto';el('open').hidden=status.live
-   el('matchTitle').textContent=status.live?'Pause match':'Bot match'
-   const tag='LV '+status.level+'   ·   '+status.hp+' HP   /   '+bots.length+' left'
-   if(lastText!==tag){el('roundText').textContent=lastText=tag;el('hpFill').style.width=status.hp+'%'}
+   const lock=status.live&&!royale
+   el('radar').style.pointerEvents=lock?'none':'auto';el('open').hidden=lock
+   el('matchTitle').textContent=status.live?'Pause match':'Game modes'
+   const tag=status.live&&royale?(bots.length+1)+' alive   /   '+status.score+' kills':
+     'LV '+status.level+'   ·   '+bots.length+' left'
+   if(lastText!==tag)el('roundText').textContent=lastText=tag
+   el('health').hidden=!status.live
+   if(status.live&&el('hpNumber').textContent!==String(status.hp)){
+     el('hpNumber').textContent=status.hp
+     el('hpFill').style.width=status.hp+'%'
+     el('health').classList.toggle('low',status.hp<=30)
+   }
  }
  function clear(){
+   drop.reset();ending=0;effects.clear()
+   wall.hide();status.zone=null
    game.recovery.reset()
+   game.loot.clearCrates()
+   game.state.near=null
    el('received').hidden=el('dealt').hidden=true
    taken=dealt=0
    paths=null;root.clear();bots.length=bolts.length=0;flash=hit=0
@@ -61,93 +104,277 @@ export function match({player,valid,trace,audio,game,canvas,stop}){
  }
  function show(end=false){
    stop();document.exitPointerLock?.();panel.hidden=false
-   el('matchHeadline').textContent=end?(status.won?'ISLAND CLEAR':'MATCH OVER'):status.live?'MATCH PAUSED':'BOT MATCH'
-   picker.hidden=status.live
-   el('matchCopy').textContent=end?'You defeated '+status.score+' of '+target+' opponents in '+Math.round(elapsed)+' seconds.':status.live?'Resume the round or go back to exploring the island.':'Opponents start on reachable ground within 200 m. Defeat them all to win. Your gear carries over and loaded rounds refresh.'
-   if(status.live)el('beginMatch').textContent='Resume'
-   else select(end&&status.won?Math.min(2,status.level):choice)
+   panel.classList.toggle('finished',end)
+   panel.classList.toggle('victory',end&&status.won)
+   el('results').hidden=el('resultStats').hidden=!end
+   el('matchHeadline').textContent=end?(status.won?(royale?'LAST SURVIVOR':'ISLAND SECURED'):'MATCH OVER'):status.live?'MATCH PAUSED':'GAME MODES'
+   if(end){
+     el('resultMode').textContent=(royale?'Battle royale':'Bot match')+'   /   '+mode.name
+     el('resultRank').textContent=royale?'#'+status.place+' / '+(target+1):status.won?'Victory':'Defeat'
+     el('resultKills').textContent=status.score
+     el('resultBest').textContent=status.score?status.longest+' m':'—'
+     el('resultTime').textContent=clock(elapsed)
+     el('resultHp').textContent=status.hp
+     audio.fx(status.won?'victory':'defeat')
+   }
+   el('gameModes').hidden=picker.hidden=status.live
+   if(status.live){
+     el('matchCopy').textContent='Resume the round or go back to exploring the island.'
+     el('beginMatch').textContent='Resume'
+   }else{
+     if(end&&status.won)choice=Math.min(2,status.level)
+     choose(royale)
+     if(end)el('matchCopy').textContent=status.reason||(royale?(status.won?'You outlasted the field.':'Another survivor took you out.'):
+       status.won?'All '+target+' opponents eliminated.':'You eliminated '+status.score+' of '+target+' opponents.')
+   }
    el('beginMatch').focus()
  }
  function close(){
+   if(preparing)return
    panel.hidden=true;canvas.focus();canvas.requestPointerLock?.()?.catch(()=>{})
  }
- function leave(){status.live=false;clear();refresh();close()}
- function start(){
+ function leave(){if(preparing)return;status.live=false;clear();refresh();close()}
+ function busy(value){
+   preparing=value
+   for(const b of panel.querySelectorAll('button'))b.disabled=value
+ }
+ async function start(){
+   if(preparing)return
    if(status.live){close();return}
    clear();stop()
-   mode=levels[choice];target=mode.count
-   paths=routes(valid,player)
-   const points=paths.sites(target)
-   if(points.length<target){
-     clear()
-     el('matchCopy').textContent='There is too little connected ground within 200 m here. Move to a larger open area before starting.'
-     return
+   mode=(royale?royaleLevels:levels)[choice];target=mode.count
+   let points,end
+   if(royale){
+     busy(true)
+     try{
+       islandPaths??=routes(valid,{x:367,y:0,z:88})
+       paths=islandPaths
+       await paths.prepare(n=>{el('beginMatch').textContent='Mapping island… '+Math.floor(n/1000)+'k m²'})
+       if(player.z>1050)resetIsland()
+       const clear=(x,z)=>!trace(vec(x,210,z),vec(x,.35,z))
+       let gameMap=paths.battle(target,player,clear)
+       if(!gameMap.connected){resetIsland();gameMap=paths.battle(target,player,clear)}
+       if(!gameMap.connected||gameMap.points.length<target)throw Error('Missing island route')
+       ;({points,end}=gameMap)
+     }catch(e){
+       console.error(e);islandPaths=null;clear();select(choice)
+       el('matchCopy').textContent='Unable to prepare the island. Try starting a new round.'
+       return
+     }finally{busy(false)}
+   }else{
+     paths=routes(valid,player)
+     points=paths.sites(target)
+     if(points.length<target){
+       clear()
+       el('matchCopy').textContent='There is too little connected ground within 200 m here. Move to a larger open area before starting.'
+       return
+     }
    }
-   Object.assign(status,{live:true,score:0,hp:100,won:false,level:choice+1,target,origin:{x:player.x,z:player.z}})
-   elapsed=lastPing=0;repath=.85
+   Object.assign(status,{live:true,royale,score:0,hp:100,won:false,level:choice+1,target,origin:{x:player.x,z:player.z},
+     longest:0,place:0,reason:'',zone:end?circle(end,0):null})
+   elapsed=lastPing=stormTick=0;repath=.85
    for(const [i,p] of points.entries()){
-     const {mesh,animate}=create(i)
+     const {mesh,animate,fall,airborne,landed}=create(i)
      mesh.position.set(p.x,p.y,p.z)
      mesh.rotation.y=Math.atan2(player.x-p.x,player.z-p.z)
      root.add(mesh)
-     bots.push({mesh,animate,node:p.k,spawn:mesh.position.clone(),goal:mesh.position.clone(),
+     bots.push({mesh,animate,fall,airborne,landed,carry:1+Math.floor(Math.random()*7),gear:mode.expert?botGear():null,meds:2,
+       memory:0,lastSeen:vec(),dodge:0,rest:0,aid:null,retry:0,step:0,node:p.k,spawn:mesh.position.clone(),goal:mesh.position.clone(),
        phase:i*3.93,life:mode.hp,turn:i%2?1:-1,speed:mode.speed*(.86+.25*Math.random()),
-       wait:2.6+Math.random()*3,check:Math.random()*.25,seen:false,fire:0,flinch:0,walking:0})
+       heading:Math.random()*6.28,roam:0,pace:.12+Math.random()*.75,enemy:null,
+       wait:2.6+Math.random()*3,check:Math.random()*.25,seen:false,fire:0,flinch:0})
    }
-   game.newRound();refresh();close()
+   game.newRound()
+   if(royale)drop.start(paths)
+   refresh();close()
  }
- function finish(won){
-   status.won=won;status.live=false;clear();refresh();show(true)
+ function finish(won,reason='',place=won?1:bots.length+1){
+   status.place=place;status.reason=reason
+   status.won=won;status.live=false
+   if(won&&effects.recent){stop();ending=1.55;return}
+   clear();refresh();show(true)
  }
- function intercept(from,to,power=42){
+ function remove(bot){
+   const index=bots.indexOf(bot)
+   if(index<0)return
+   effects.down(bot,game.loot.crate(bot));bots.splice(index,1)
+ }
+ function intercept(from,to,power=42,path=null,limit=Infinity){
+   const owner=path?.owner,origin=path?.origin
    if(!status.live)return false
-   let first=null,limit=Infinity,zone
+   let first=null,zone,point
    for(const bot of bots){
+     if(bot===owner||bot.flight)continue
      const result=bodyContact(from,to,bot.mesh,limit)
      if(!result)continue
-     first=bot;limit=result.distance;zone=result.zone
+     first=bot;limit=result.distance;zone=result.zone;point=result.point
    }
    if(!first)return false
-   const loss=points(zone,power)
-   hit=.16;first.life-=loss;dealt=1.15
-   el('dealt').textContent=(zone==='head'?'Headshot':zone)+'   ·   '+loss+(first.life<=0?'   /   Out':'')
+   const raw=points(zone,power,path,point)
+   const loss=first.gear?absorb(first,zone==='body'?2:zone==='head'?1:0,raw):raw
+   first.life-=loss
+   first.aid=null;first.retry=.5
+   first.threat=owner||player
+   effects.spray(point,from,first.mesh.position.y)
+   if(!owner){
+     hit=.16;dealt=first.life<=0?0:1.15
+     if(first.life>0)audio.fx('hit')
+     el('dealt').textContent=(zone==='head'?'Headshot':zone)+'   ·   '+loss+(first.life<=0?'   /   Out':'')
+   }
    first.flinch=1
    if(first.life<=0){
-     root.remove(first.mesh);bots.splice(bots.indexOf(first),1)
-     status.score++;audio.fx('equip')
+     remove(first)
+     if(!owner){
+       const distance=Math.round(point.distanceTo(origin||vec(player.x,player.y+1.72,player.z)))
+       status.score++;status.longest=Math.max(status.longest,distance)
+       effects.kill(distance,status.score,zone==='head');audio.fx('kill')
+     }
+   }
+   return true
+ }
+ function storm(dt){
+   const z=status.zone=circle(status.zone.end,elapsed)
+   wall.draw(z,player)
+   stormTick+=dt
+   while(stormTick>=1){
+     stormTick--
+     if(margin(z,player)<0)status.hp=Math.max(0,status.hp-z.damage)
+     for(let i=bots.length-1;i>=0;i--){
+       const bot=bots[i]
+       if(margin(z,bot.mesh.position)<0&&(bot.life-=z.damage)<=0)remove(bot)
+     }
+   }
+   if(!status.hp){finish(false,'Caught outside the circle.');return true}
+   if(!bots.length){finish(true);return true}
+   if(elapsed>=duration){
+     const dist=margin(z,player)
+     const rank=1+bots.filter(b=>margin(z,b.mesh.position)>dist).length
+     finish(rank===1,'The closest survivor to the final point wins.',rank)
+     return true
+   }
+   return false
+ }
+ // The nearest visible rival may be the player or another independent bot.
+ function findRival(b,origin,center,d){
+   let best=mode.range,enemy=null
+   if(!player.air&&d<best&&!trace(origin,center)){best=d;enemy=player}
+   if(royale){
+     for(const other of bots){
+       if(other===b||other.flight)continue
+       const q=other.mesh.position,dx=q.x-origin.x,dz=q.z-origin.z
+       if(dx*dx+dz*dz>=best*best)continue
+       if(!trace(origin,vec(q.x,q.y+1.32,q.z))){best=Math.hypot(dx,dz);enemy=other}
+     }
+   }
+   return enemy
+ }
+ // Recovery is limited and interrupted by a fresh hit, exposure or zone pressure.
+ function recover(b,dt,rush,center){
+   const p=b.mesh.position,source=b.threat
+   b.retry-=dt
+   if(rush||!b.meds||b.life>69||!source){b.aid=null;return false}
+   if(b.retry>0)return false
+   const other=source.mesh?.position
+   const danger=other?vec(other.x,other.y+1.32,other.z):center
+   if(!b.aid){
+     b.retry=mode.expert?1.1:2.1+Math.random()*1.8
+     const path=paths.shelter(b,(x,y,z)=>{
+       const q=vec(x,y+1.29,z)
+       return (!royale||margin(status.zone,q)>7)&&q.distanceToSquared(danger)>20&&!!trace(danger,q)
+     })
+     if(!path)return false
+     b.aid={path,time:0,age:0};b.retry=0
+   }
+   const a=b.aid
+   a.age+=dt
+   while(a.path.length&&p.distanceToSquared(a.path.at(-1))<.0025)a.path.pop()
+   if(a.age>12||!a.path.length&&(b.seen||!trace(danger,vec(p.x,p.y+1.29,p.z)))){
+     b.aid=null;b.retry=1.5;return false
+   }
+   if(a.path.length){
+     const n=a.path.at(-1)
+     b.goal.set(n.x,n.y,n.z)
+     b.node=b.prev=-1
+   }else{
+     b.goal.copy(p)
+     a.time+=dt
+     if(a.time>=3.8){
+       b.meds--;b.life=Math.min(100,b.life+46);b.retry=9;b.wait=Math.max(.6,b.wait)
+       b.aid=null
+     }
    }
    return true
  }
  function update(dt){
+   if(ending>0){
+     effects.update(dt)
+     if((ending-=dt)<=0){clear();refresh();show(true)}
+     return
+   }
    if(!status.live)return
-   if(status.score===target){finish(true);return}
+   effects.update(dt)
+   if(!bots.length){finish(true);return}
+   elapsed=royale?Math.min(duration,elapsed+dt):elapsed+dt
+   if(royale)drop.update(dt)
+   if(royale&&storm(dt))return
    avatar.mesh.position.set(player.x,player.y,player.z)
    avatar.mesh.rotation.y=Math.PI-player.h
-   avatar.animate(dt,player.motion||0,elapsed,0,0)
-   elapsed+=dt;repath-=dt;flash-=dt;hit-=dt;lastPing-=dt
+   avatar.animate(dt,player.motion||0,elapsed,0,0,1.52*Math.max(player.duck,player.tuck))
+   repath-=dt;flash-=dt;hit-=dt;lastPing-=dt
    el('damage').style.opacity=Math.max(0,flash*2.7)
    el('confirmHit').style.opacity=Math.min(1,Math.max(0,hit*12))
-   if(repath<=0){paths.update(false,bots);repath=.82}
+   if(!royale&&repath<=0){paths.update(false,bots);repath=.82}
    const center=pos()
    let nearest=Infinity,bearing=0
    for(const b of bots){
+     if(b.flight)continue
      const p=b.mesh.position,origin=p.clone();origin.y+=1.34
-     const dx=center.x-p.x,dz=center.z-p.z,d=Math.hypot(dx,dz)
-     if(d<nearest){nearest=d;bearing=Math.atan2(-dx,dz)}
+     const px=center.x-p.x,pz=center.z-p.z,range=Math.hypot(px,pz)
+     if(range<nearest){nearest=range;bearing=Math.atan2(-px,pz)}
      b.check-=dt;b.wait-=dt;b.fire*=Math.exp(-dt*13);b.flinch*=Math.exp(-dt*9)
-     if(b.check<=0){
-       b.seen=d<mode.range&&!trace(origin,center)
-       b.check=d<mode.range?.16:.37
+     b.memory-=dt
+     if(b.check<=0||b.enemy?.life<=0){
+       b.enemy=findRival(b,origin,center,range)
+       b.check=(mode.expert?.19:royale?.38:range<mode.range?.16:.37)+Math.random()*.09
+       if(b.enemy&&mode.expert){
+         const q=b.enemy===player?player:b.enemy.mesh.position
+         b.lastSeen.set(q.x,q.y+1.32,q.z)
+         b.memory=3.5
+       }
      }
-     let vx=0,vz=0
-     if(!b.seen){
-       if(paths.next(b)){
+     b.seen=!!b.enemy
+     const opponent=b.enemy?.mesh?.position
+     const tracking=mode.expert&&!b.seen&&b.memory>0&&p.distanceToSquared(b.lastSeen)>5
+     const aimAt=tracking?b.lastSeen:opponent?vec(opponent.x,opponent.y+1.32,opponent.z):center
+     const dx=aimAt.x-p.x,dz=aimAt.z-p.z,d=Math.hypot(dx,dz)
+     let vx=0,vz=0,rush=false,patrol=false
+     if(royale){
+       const z=status.zone
+       const outside=margin(z,p)<6
+       const deadline=z.closing?z.change:z.change+70
+       const due=margin(z.next,p)<3&&deadline<(mode.expert?47:30)+b.pace*65
+       // Account for long detours around canals, even inside the current ring.
+       const late=paths.remaining(b)*1.32>Math.max(0,z.time-20)*b.speed
+       rush=outside||late||due||z.time<15
+       if(b.seen&&p.distanceToSquared(z.end)<1.2)rush=false
+       patrol=!rush&&!b.seen
+       if(tracking&&patrol)b.heading=Math.atan2(dx,dz)
+       else if((b.roam-=dt)<=0){b.heading+=1+Math.random()*4.25;b.roam=2+Math.random()*5}
+     }
+     const recovering=recover(b,dt,rush,center)
+     const following=recovering||rush||!b.seen
+     b.rest+=((b.aid?.time>0?1:0)-b.rest)*(1-Math.exp(-dt*7))
+     if(following){
+       if(recovering||paths.next(b,patrol)){
          vx=b.goal.x-p.x;vz=b.goal.z-p.z
-         const scale=Math.min(1,b.speed*dt/(Math.hypot(vx,vz)||1))
+         const pace=recovering?1.37:patrol?(tracking?1:.32):royale?1.52:1
+         const scale=Math.min(1,b.speed*pace*dt/(Math.hypot(vx,vz)||1))
          vx*=scale;vz*=scale
        }
      }else{
-       const drift=Math.sin(elapsed*.97+b.phase)*b.turn*.44,forward=d>15?.59:d<5?-.56:0
+       if(mode.expert&&(b.dodge-=dt)<=0){b.turn*=-1;b.dodge=.52+Math.random()*1.17}
+       const drift=mode.expert?b.turn*(.52+.22*Math.sin(elapsed*3+b.phase)):Math.sin(elapsed*.97+b.phase)*b.turn*.44
+       const forward=d>15?.59:d<5?-.56:0
        vx=(dx*forward+dz*drift)*dt*b.speed/Math.max(.1,d)
        vz=(dz*forward-dx*drift)*dt*b.speed/Math.max(.1,d)
        b.prev=b.node=-1
@@ -156,11 +383,12 @@ export function match({player,valid,trace,audio,game,canvas,stop}){
      let X=p.x+vx,Z=p.z+vz
      // Keep a queue on narrow paths. Sidestep only on reaching open ground.
      for(const o of bots){
-       if(o===b)continue
+       if(o===b||o.flight)continue
        const x=X-o.mesh.position.x,z=Z-o.mesh.position.z
        if(x*x+z*z>=.77**2)continue
-       if(!b.seen){
-         if(x*vx+z*vz<0&&o.mesh.position.distanceToSquared(center)<p.distanceToSquared(center)){
+       if(following){
+         const ahead=royale?p.distanceToSquared(status.zone.end)>o.mesh.position.distanceToSquared(status.zone.end):o.mesh.position.distanceToSquared(center)<p.distanceToSquared(center)
+         if(x*vx+z*vz<0&&ahead){
            X=p.x+vx*.5;Z=p.z+vz*.5
          }
          continue
@@ -170,35 +398,47 @@ export function match({player,valid,trace,audio,game,canvas,stop}){
      }
      const can=(x,z)=>valid(x,z)&&Math.abs(valid.floor(x,z)-p.y)<.22
      if(can(X,Z)){p.x=X;p.z=Z}
-     else if(!b.seen)paths.blocked(b,bots)
+     else if(recovering){b.aid=null;b.retry=1}
+     else if(following)paths.blocked(b,bots)
      else if(can(startX+vx,startZ+vz)){p.x+=vx;p.z+=vz}
      else if(can(X,p.z))p.x=X
      else if(can(p.x,Z))p.z=Z
      else{b.turn*=-1;b.node=-1}
      p.y=valid.floor(p.x,p.z)
      const speed=Math.hypot(p.x-startX,p.z-startZ)/dt
-     const angle=b.seen||speed<.1?Math.atan2(dx,dz):Math.atan2(vx,vz)
+     const angle=b.seen&&!recovering?Math.atan2(dx,dz):speed<.1?b.mesh.rotation.y:Math.atan2(vx,vz)
      const delta=angle-b.mesh.rotation.y
      b.mesh.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-11*dt))
-     b.animate(dt,speed,elapsed,b.fire,b.flinch)
-     if(b.seen&&b.wait<=0&&lastPing<=0&&!trace(origin,center)){
-       const aim=center.clone().add(vec((Math.random()-.5)*mode.scatter,(Math.random()-.5)*1.95-.17,(Math.random()-.5)*mode.scatter))
-       bolts.push(shot(origin,aim.sub(origin),'standard',mode.power))
-       b.wait=mode.delay*(.86+Math.random()*.42);b.fire=1;lastPing=.46-.082*status.level;audio.fx('equip')
+     b.animate(dt,speed,elapsed,b.fire,b.flinch,b.rest)
+     const pan=(-pz*Math.sin(player.h)-px*Math.cos(player.h))/Math.max(.1,range)
+     b.step+=speed*dt
+     if(b.step>(speed>3?1.5:.85)){
+       b.step=0
+       if(range<19)audio.fx('stride',1,range,pan)
+     }
+     if(!recovering&&b.seen&&b.wait<=0&&(opponent||lastPing<=0)&&!trace(origin,aimAt)){
+       const aim=aimAt.clone().add(vec((Math.random()-.5)*mode.scatter,(Math.random()-.5)*(mode.expert?1.48:1.95)-.17,(Math.random()-.5)*mode.scatter))
+       const path=shot(origin,aim.sub(origin),'standard',mode.power)
+       path.owner=b;bolts.push(path)
+       b.wait=mode.delay*(.86+Math.random()*.42);b.fire=1
+       if(!opponent)lastPing=.46-.082*status.level
+       if(range<95)audio.fx('remote',1,range,pan)
      }
    }
-   el('roundTip').hidden=false
-   el('roundTip').textContent='Nearest   '+Math.round(nearest)+' m  ·  '+['N','NE','E','SE','S','SW','W','NW'][Math.round(bearing*4/Math.PI+8)%8]
+   el('roundTip').hidden=royale
+   if(!royale)el('roundTip').textContent='Nearest   '+Math.round(nearest)+' m  ·  '+['N','NE','E','SE','S','SW','W','NW'][Math.round(bearing*4/Math.PI+8)%8]
    for(let i=bolts.length-1;i>=0;i--){
-     if(!travel(bolts[i],dt,trace,receive,game.decals))bolts.splice(i,1)
+     const s=bolts[i]
+     if(!travel(s,dt,trace,receive,game.decals))bolts.splice(i,1)
    }
    el('dealt').hidden=(dealt-=dt)<=0
    el('received').hidden=(taken-=dt)<=0
    refresh()
    if(status.hp<=0)finish(false)
+   else if(!bots.length)finish(true)
  }
  el('modeButton').onclick=()=>show()
  el('beginMatch').onclick=start;el('leaveMatch').onclick=leave
  refresh()
- return {update,show,close,leave,start,intercept,status,bots,bolts,select}
+ return {drop,update,show,close,leave,start,intercept,status,bots,bolts,select,choose,get ending(){return ending>0}}
 }

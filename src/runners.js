@@ -223,15 +223,15 @@ export function runners(){
      contact.uniformsNeedUpdate=true
    }
    let phase=index*2.73,motion=0
-   function animate(dt,speed,t,fire,flinch){
+   function animate(dt,speed,t,fire,flinch,rest=0){
      motion+=(Math.min(1,speed/2.5)-motion)*(1-Math.exp(-dt*12))
      phase+=dt*(4.4+speed*2.71)
-     const height=.899+.004*Math.sin(2.4*t+index)+motion*(.035*Math.cos(phase*2)-.048)
+     const height=.899-.282*rest+.004*Math.sin(2.4*t+index)+motion*(.035*Math.cos(phase*2)-.048)
      body.position.y=scale*height+(mesh.position.y===0?.034:0)
      blob.rotation.y=sunAngle-mesh.rotation.y
-     chest.rotation.x=.066+.103*motion+flinch*.17-fire*.076
+     chest.rotation.x=.066+.103*motion+flinch*.17-fire*.076+rest*.32
      chest.rotation.y=.074*Math.sin(phase)*motion
-     head.rotation.x=-chest.rotation.x+.024*Math.sin(t*2+index)
+     head.rotation.x=-chest.rotation.x+rest*.64+.024*Math.sin(t*2+index)
      head.rotation.y=-chest.rotation.y
      for(let j=0;j<2;j++){
        const [hip,knee,foot]=feet[j],a=phase+Math.PI*j
@@ -249,6 +249,46 @@ export function runners(){
      }
    }
    animate(0,0,0,0,0)
-   return {mesh,animate}
+   // Collapse through the knees, roll the torso onto one hip, then settle.
+   const side=index%2?1:-1
+   let pose
+   function fall(time){
+     const ease=(a,b)=>T.MathUtils.smoothstep(time,a,b)
+     const buckle=ease(0,.42),roll=ease(.17,.91),settle=ease(.81,1.14)
+     const blend=T.MathUtils.lerp
+     pose??={height:body.position.y,lean:chest.rotation.x,legs:feet.map(([h,k,f])=>[h.rotation.x,k.rotation.x,f.rotation.x])}
+     body.position.y=blend(pose.height,.52*scale,buckle)-.352*scale*roll+.037*settle+.034
+     body.position.x=-side*.14*roll
+     body.rotation.z=side*roll*1.52
+     body.rotation.y=side*(.21*buckle-.41*roll)
+     chest.rotation.x=blend(pose.lean,.48,buckle)-.27*roll+.068*settle
+     chest.rotation.z=side*(.21*buckle-.23*settle)
+     head.rotation.x=.37*buckle-.21*roll
+     head.rotation.z=side*(.18*buckle-.34*settle)
+     for(const [j,[hip,knee,foot]] of feet.entries()){
+       const [hx,kx,fx]=pose.legs[j]
+       hip.rotation.x=blend(hx,-1.03,buckle)+(.34+j*.38)*roll
+       knee.rotation.x=blend(kx,2.01,buckle)-(.81+j*.46)*roll
+       hip.rotation.z=(j?1:-1)*.08*(1-roll)
+       foot.rotation.x=blend(fx,-.74,buckle)+.52*roll
+     }
+     blob.scale.set(scale*(1+roll),scale,scale*(1-.48*roll))
+     body.position.y-=.8*ease(1.16,1.55)
+   }
+   function airborne(t,open){
+     blob.visible=false
+     body.position.y=scale*(.86+.044*Math.sin(3*t+index))
+     body.rotation.x=1.22*(1-open)
+     chest.rotation.x=.07-.21*open
+     head.rotation.x=-.19*(1-open)
+     for(const [j,[hip,knee,foot]] of feet.entries()){
+       hip.rotation.x=-.4*open+.12*Math.sin(t*4+j*3)
+       hip.rotation.z=(j?1:-1)*(.36-.14*open)
+       knee.rotation.x=.6+.19*Math.sin(t*3+j*2)
+       foot.rotation.x=.31
+     }
+   }
+   function landed(){blob.visible=true;body.rotation.x=0;animate(0,0,0,0,0)}
+   return {mesh,animate,fall,airborne,landed}
  }
 }

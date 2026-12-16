@@ -3,12 +3,12 @@ import {el} from './ui.js'
 
 const actions={
  forward:['Forward','KeyW'],back:['Backward','KeyS'],left:['Move left','KeyA'],right:['Move right','KeyD'],
- run:['Run','ShiftLeft'],jump:['Jump','Space'],map:['Island map','KeyM'],settings:['Settings','KeyP'],
+ run:['Run','ShiftLeft'],jump:['Jump / exit / deploy','Space'],crouch:['Toggle crouch','ControlLeft'],vault:['Vault','KeyX'],map:['Island map','KeyM'],settings:['Settings','KeyP'],
  hud:['Toggle HUD','KeyH'],fullscreen:['Fullscreen','KeyF'],reset:['Return to start','Home'],sound:['Mute sound','KeyV'],
  lookLeft:['Look left','ArrowLeft'],lookRight:['Look right','ArrowRight'],lookUp:['Look up','ArrowUp'],lookDown:['Look down','ArrowDown'],
  focus:['Zoom in (hold)','KeyZ'],
- pickup:['Pick up / swap','KeyE'],reload:['Reload','KeyR'],primary:['Primary','Digit1'],secondary:['Sidearm','Digit2'],
- optic:['Cycle sight','KeyQ'],fire:['Fire (also LMB)','KeyB'],aim:['Aim (also RMB)','KeyC'],inventory:['Inventory (also Tab)','KeyI'],mode:['Bot match','KeyG']
+ pickup:['Pick up / swap','KeyE'],reload:['Reload','KeyR'],primary:['Primary 1','Digit1'],secondary:['Primary 2','Digit2'],sidearm:['Sidearm','Digit3'],
+ optic:['Cycle sight','KeyQ'],fire:['Fire (also LMB)','KeyB'],aim:['Aim (also RMB)','KeyC'],inventory:['Inventory (also Tab)','KeyI'],mode:['Game modes','KeyG']
 }
 supplies.forEach((o,i)=>actions[o.key]=['Use '+o.name.toLowerCase(),'Digit'+(i+4)])
 const controls=[
@@ -17,6 +17,8 @@ const controls=[
  ['bob','Head movement',100,0,150,'%'],
  ['resolution','Render scale',100,50,150,'%'],
  ['volume','Master volume',60,0,100,'%'],
+ ['toggleAds','Toggle aim (standard / red dot)',false],
+ ['toggleScope','Toggle aim (4× scope)',false],
  ['invert','Invert vertical look',false],
  ['muted','Mute sound',false]
 ]
@@ -37,6 +39,10 @@ export function preferences(){
      for(const [k,,v,lo,hi] of controls)if(typeof saved[k]===typeof v&&(typeof v==='boolean'||saved[k]>=lo&&saved[k]<=hi))cfg[k]=saved[k]
      // Older profiles only contain movement bindings. Preserve their swaps,
      // then fill any unassigned actions with unique keys.
+     if(saved.bindings&&!saved.bindings.sidearm&&saved.bindings.secondary){
+       saved.bindings.sidearm=saved.bindings.secondary==='Digit2'?'Digit3':saved.bindings.secondary
+       delete saved.bindings.secondary
+     }
      const taken=new Set()
      for(const k of Object.keys(actions)){
        let code=saved.bindings?.[k]
@@ -54,7 +60,7 @@ export function preferences(){
 }
 export function settings(cfg,onChange,pause){
  const menu=el('settings'),hint=el('feedback')
- let capture=null,keyboard=false,local=true
+ let capture=null,keyboard=false,local=true,recapture=false
  const buttons={},inputs={}
  const code=k=>keyName(cfg.bindings[k])
  const help=()=>keyboard?'Select an action, then press a key. Duplicate keys swap places.':'Changes are saved on this browser.'
@@ -99,8 +105,13 @@ export function settings(cfg,onChange,pause){
  }
  function toggle(show=menu.hidden){
    pause();menu.hidden=!show;capture=null
-   if(show){document.exitPointerLock?.();tab(false);const body=menu.querySelector('section');body.tabIndex=-1;body.focus();body.scrollTop=0}
-   else el('view').focus()
+   if(show){recapture=document.pointerLockElement===el('view');document.exitPointerLock?.();tab(false);const body=menu.querySelector('section');body.tabIndex=-1;body.focus();body.scrollTop=0}
+   else{
+     const canvas=el('view')
+     canvas.focus()
+     if(recapture&&!document.pointerLockElement)canvas.requestPointerLock?.()?.catch(()=>{})
+     recapture=false
+   }
  }
  el('general').onclick=()=>tab(false);el('controls').onclick=()=>tab(true)
  el('gear').onclick=()=>toggle(true);el('done').onclick=el('dismiss').onclick=()=>toggle(false)

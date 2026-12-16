@@ -11,7 +11,7 @@ export function routes(valid,player){
  const steps=[1,width,-1,-width,1+width,width-1,-1-width,1-width]
  const x=k=>ox+k%width,z=k=>oz+Math.floor(k/width)
  const index=(X,Z)=>Math.round(X)-ox+(Math.round(Z)-oz)*width
- let tick=0,origin=-1,count=0
+ let tick=0,origin=-1,count=0,island=false
  function base(k){
    if(k<0||k>=size||k%width===0||k%width===width-1)return -1
    if(floor[k]!==-2)return floor[k]
@@ -67,7 +67,7 @@ export function routes(valid,player){
    origin=start;tick++;count=1;queue[0]=start;dist[start]=0;seen[start]=tick
    let radius=initial?238:60
    for(const b of bots)radius=Math.max(radius,b.mesh.position.distanceTo(b.goal)+Math.hypot(b.mesh.position.x-player.x,b.mesh.position.z-player.z)+70)
-   const R=radius*radius
+   const R=island?Infinity:radius*radius
    for(let i=0;i<count;i++){
      const k=queue[i]
      if((x(k)-player.x)**2+(z(k)-player.z)**2>R)continue
@@ -108,7 +108,98 @@ export function routes(valid,player){
    }
    return points
  }
- function next(bot){
+ // Cache one connected island graph for all royale rounds. Build it in
+ // slices so the match menu can paint progress on the first visit.
+ async function prepare(progress){
+   if(island)return
+   const start=index(367,88)
+   tick++;count=1;queue[0]=start;seen[start]=tick
+   let stamp=performance.now()
+   for(let i=0;i<count;i++){
+     const k=queue[i],bits=links(k)
+     for(let j=0;j<8;j++)if(bits&(1<<j)){
+       const n=k+steps[j]
+       if(seen[n]===tick)continue
+       seen[n]=tick;queue[count++]=n
+     }
+     if(i%512===0&&performance.now()-stamp>54){
+       progress(i)
+       await new Promise(resolve=>setTimeout(resolve,1))
+       stamp=performance.now()
+     }
+   }
+   island=true
+ }
+ // A sparse list of outdoor sites on the same connected graph as the
+ // final circle. Check overhead clearance lazily when aiming for a site.
+ let pads
+ function landing(X,Z,clear){
+   if(!pads){
+     pads=[]
+     for(let i=0;i<count;i++){
+       const k=queue[i]
+       if(k%3||z(k)%3||base(k)!==0||valid.building(x(k),z(k)))continue
+       if(steps.every(s=>seen[k+s]===tick&&base(k+s)===0))pads.push({x:x(k),z:z(k)})
+     }
+   }
+   let best=Infinity,spot
+   for(const p of pads){
+     const d=(X-p.x)**2+(Z-p.z)**2
+     if(d<best&&p.clear!==false){best=d;spot=p}
+   }
+   if(!spot)return null
+   spot.clear??=clear(spot)
+   return spot.clear?spot:landing(X,Z,clear)
+ }
+ function battle(n,here,openSky){
+   // A clear patch around the last point gives room for the final steps.
+   function draw(radius){
+     for(let i=0;i<2000;i++){
+       const k=queue[Math.floor(Math.random()*count)],X=x(k),Z=z(k)
+       if(base(k)!==0||valid.building(X,Z))continue
+       if(steps.every(s=>seen[k+s*radius]===tick&&base(k+s*radius)===0))return k
+     }
+     throw Error('No open island position found')
+   }
+   const end=draw(2)
+   Object.assign(player,{x:x(end),z:z(end),y:0})
+   update(true)
+   const points=[]
+   for(let i=0;i<10000&&points.length<n;i++){
+     const k=draw(1),X=x(k),Z=z(k)
+     if(Math.hypot(X-here.x,Z-here.z)<40||points.some(p=>(p.x-X)**2+(p.z-Z)**2<23**2))continue
+     if(openSky&&!openSky(X,Z))continue
+     points.push({k,x:X,z:Z,y:0})
+   }
+   return {points,end:{...player},connected:nearest(here.x,here.z,here.y,4,true)>=0}
+ }
+ // Short searches reuse the island collision graph and return actual
+ // waypoints. Never move a character directly across a wall to recover.
+ function shelter(bot,hidden){
+   const p=bot.mesh.position,k=nearest(p.x,p.z,p.y,2,true)
+   if(k<0)return null
+   const prev=new Map([[k,-1]]),visit=[k]
+   for(let i=0;i<visit.length&&i<310;i++){
+     const a=visit[i],bits=links(a)
+     if((!i||i%5===0)&&hidden(x(a),base(a),z(a))){
+       const path=[]
+       for(let j=a;j>=0;j=prev.get(j))path.push({x:x(j),y:base(j),z:z(j)})
+       return path
+     }
+     for(let j=0;j<8;j++)if(bits&(1<<j)){
+       const n=a+steps[j]
+       if(seen[n]!==tick||prev.has(n))continue
+       prev.set(n,a);visit.push(n)
+     }
+   }
+   return null
+ }
+ function remaining(bot){
+   const p=bot.mesh.position
+   const k=seen[bot.node]===tick?bot.node:nearest(p.x,p.z,p.y,3,true)
+   return k<0?Infinity:dist[k]
+ }
+ function next(bot,patrol=false){
    const p=bot.mesh.position
    let k=bot.node
    if(seen[k]!==tick||Math.hypot(x(k)-p.x,z(k)-p.z)>1.62)k=nearest(p.x,p.z,p.y,2,true)
@@ -120,12 +211,12 @@ export function routes(valid,player){
    let pick=k,cost=Infinity
    for(let j=0;j<8;j++)if(bits&(1<<j)){
      const n=k+steps[j]
-     if(seen[n]!==tick||dist[n]>=dist[k])continue
-     const v=Math.hypot(x(n)-player.x,z(n)-player.z)+Math.random()*.61
+     if(seen[n]!==tick||!patrol&&dist[n]>=dist[k])continue
+     const v=patrol?Math.random()*.65-(x(n)-x(k))*Math.sin(bot.heading)-(z(n)-z(k))*Math.cos(bot.heading):Math.hypot(x(n)-player.x,z(n)-player.z)+Math.random()*.61
      if(v<cost){cost=v;pick=n}
    }
    bot.prev=k;bot.node=pick;bot.goal.set(x(pick),base(pick),z(pick))
    return pick!==k
  }
- return {sites,update,next,blocked}
+ return {sites,update,next,blocked,prepare,battle,remaining,shelter,landing}
 }

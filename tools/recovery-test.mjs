@@ -8,8 +8,12 @@ import {Vector3} from 'three'
 // Bundle with the same loaders as the browser so this also works in a
 // CommonJS checkout without changing how the offline game is packaged.
 const flight=buildSync({entryPoints:['src/flight.js'],bundle:true,format:'esm',platform:'node',write:false})
-const {shot,travel}=await import('data:text/javascript;base64,'+Buffer.from(flight.outputFiles[0].contents).toString('base64'))
+const {shot,travel,points}=await import('data:text/javascript;base64,'+Buffer.from(flight.outputFiles[0].contents).toString('base64'))
 for(const style of ['sidearm','standard','precision','long']){
+ const path=shot(new Vector3(),new Vector3(1,0,0),style,100)
+ path.p.x=145
+ const values=[0,8,50,150,300].map(x=>points('body',100,path,new Vector3(x,0,0)))
+ assert(values[0]===100&&values[1]===100&&values[2]<100&&values[2]>values[3]&&values[3]>values[4])
  let first
  for(const fps of [20,30,60,90,144]){
    const s=shot(new Vector3(0,10,0),new Vector3(1,0,0),style,10)
@@ -87,7 +91,7 @@ try{
  console.log(checks)
  assert.deepEqual(checks.dealt.map(s=>s.split(' ')[0]),['Headshot','body','arm','leg'])
  assert.deepEqual(checks.received.map(s=>s.split(' ')[0]),['head','body','arm','leg'])
- assert.deepEqual(checks.gear.slice(1).map(o=>o.durability),[59,62])
+ assert.deepEqual(checks.gear.slice(1).map(o=>o.durability),[40,55])
  const finish=async seconds=>page.evaluate(seconds=>{
    const {game,round}=testWorld
    for(let i=0;i<seconds*60+2;i++)game.update(1/60)
@@ -118,6 +122,13 @@ try{
  await click('heal-22')
  await page.waitForTimeout(680)
  await ss('healing')
+ const vital=await page.evaluate(()=>{
+   const health=document.querySelector('#health').getBoundingClientRect()
+   const boost=document.querySelector('#boostFill').getBoundingClientRect().width/document.querySelector('#boost .meter').getBoundingClientRect().width
+   return [Math.abs(health.x+health.width/2-innerWidth/2),innerHeight-health.bottom,boost,Math.abs(testWorld.game.recovery.boost/40-boost)]
+ })
+ console.log('Centered health and active boost',vital)
+ assert(vital[0]<1&&vital[1]<85&&vital[2]>.5&&vital[2]<1&&vital[3]<.002)
  await key('b')
  assert(await page.evaluate(()=>!testWorld.game.recovery.active&&testWorld.game.state.meds[22]===2))
  assert.deepEqual(errors,[])
