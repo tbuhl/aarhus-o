@@ -1,3 +1,4 @@
+import {flashSprite,flashTime,flare} from './shotEffects.js'
 import {supplies} from './recovery.js'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -297,7 +298,7 @@ export function equipment(trace){
  overlay.add(rig,sun,sun.target,fill)
  const inverse=new T.Quaternion(),environment=new T.Quaternion().setFromEuler(scene.environmentRotation),sky=vec(),probe=vec(9999,9999,9999)
  let sunlight=1,exposure=1
- const flash=new T.Mesh(new T.IcosahedronGeometry(1,0),new T.MeshBasicMaterial({color:0xffe6a1}))
+ const flash=flashSprite()
  const glint=new T.PointLight(0xffb664,.2,.9)
  const visor=optics()
  let shown=''
@@ -313,7 +314,7 @@ export function equipment(trace){
        }
      }
      for(const m of rig.children)m.castShadow=m.receiveShadow=true
-     flash.position.set(0,.012,-[.23,.7,.62,.69,.6,.73,.78,.9][id])
+     flash.position.set(0,id?.007:.01,-[.243,.73,.65,.72,.63,.76,.81,.93][id])
      glint.position.copy(flash.position);rig.add(flash,glint)
    }
    // Bring the harbour light and HDR horizon into the moving camera frame.
@@ -328,8 +329,10 @@ export function equipment(trace){
    sun.intensity=3.76*exposure
    overlay.environmentIntensity=.34+.29*exposure
    fill.intensity=.76+.37*exposure
-   flash.visible=glint.visible=burst>0
-   flash.scale.set(.044,.045,.099);flash.rotation.z=phase*31
+   flare(flash,burst,(id?.202:.117)*(1-.36*aim))
+   if(flash.visible)flash.material.rotation=phase*19
+   glint.visible=flash.visible
+   glint.intensity=flash.visible?.44*(burst/flashTime)**2:0
    const t=aim*aim*(3-2*aim),mix=T.MathUtils.lerp
    const sway=Math.sin(phase)*pace*(1-t)
    const height=optic===11?.117:optic===10?.107:id?.08:.041

@@ -81,7 +81,7 @@ async function start(){
  game=play({renderer,stop:pause,world,valid,places,water,player,camera,cfg,keys,audio,canvas,playing})
  const swim=valid.swim=swimming(world,player,valid,game,audio,water.position.y)
  moves=traversal(player,valid,game,audio)
- round=match({cfg,keys,game,valid,player,audio,canvas,trace:game.trace,stop:pause,resetIsland:()=>teleport(...places[0].slice(1))})
+ round=match({cfg,keys,game,rooms:world.rooms,valid,player,audio,canvas,trace:game.trace,stop:pause,resetIsland:()=>teleport(...places[0].slice(1))})
  const practice=training(player,game,audio)
  game.onSegment((...args)=>practice.intercept(...args)||round.intercept(...args))
  prefs.refresh()
@@ -188,7 +188,7 @@ async function start(){
    const key=k=>Number(keys.has(cfg.bindings[k]))
    look((key('lookRight')-key('lookLeft'))*740*dt,(key('lookDown')-key('lookUp'))*590*dt,false)
    if(player.air){vx=vz=motion=0;return 0}
-   const running=key('run')||cfg.bindings.run==='ShiftLeft'&&!Object.values(cfg.bindings).includes('ShiftRight')&&keys.has('ShiftRight')
+   const running=game.runHeld()
    if(player.swimming){
      vx=vz=motion=0
      return swim.move(dt,key('right')-key('left'),key('forward')-key('back'),running)
@@ -304,6 +304,7 @@ async function start(){
  function renderFrame(t){
    const dt=T.MathUtils.clamp((t-last)/1000,.001,.083);last=t
    if(playing()||round.ending){
+     game.fx.update(dt)
      const speed=round.ending?0:advance(dt)
      player.motion=player.grounded?speed:0
      audio.update(travel,speed,valid(player.x+12,player.z)&&valid(player.x-12,player.z)?.38:1,!player.grounded,!player.rooftop&&!!valid.building(player.x,player.z),player.crossing?.zip?'zip':player.air)
@@ -337,7 +338,7 @@ async function start(){
        el('traverseHint').hidden=!line&&!climb
        el('rideKey').hidden=!line;el('climbKey').hidden=!!line
        el('hud').classList.toggle('atZip',!!line||!!player.crossing?.zip)
-       if(line||climb)el('traverseLabel').textContent=line?(player.rooftop?'Zip line down':'Zip line up')+'  ·  '+line.name:bank?'Climb out of water':'Climb onto ledge'
+       if(line||climb)el('traverseLabel').textContent=line?.rider?'Zip line in use':line?(player.rooftop?'Zip line down':'Zip line up')+'  ·  '+line.name:bank?'Climb out of water':'Climb onto ledge'
      }
      if(!frame++)el('loading').hidden=true
    }

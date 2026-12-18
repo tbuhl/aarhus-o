@@ -3,7 +3,7 @@ import {el} from './ui.js'
 
 const actions={
  forward:['Forward','KeyW'],back:['Backward','KeyS'],left:['Move left','KeyA'],right:['Move right','KeyD'],
- run:['Run','ShiftLeft'],jump:['Jump / exit / deploy','Space'],crouch:['Toggle crouch','ControlLeft'],vault:['Vault / climb','KeyX'],map:['Island map','KeyM'],settings:['Settings','KeyP'],
+ run:['Run / hold breath (4×)','ShiftLeft'],jump:['Jump / exit / deploy','Space'],crouch:['Toggle crouch','ControlLeft'],vault:['Vault / climb','KeyX'],map:['Island map','KeyM'],settings:['Settings','KeyP'],
  hud:['Toggle HUD','KeyH'],fullscreen:['Fullscreen','KeyF'],reset:['Return to start','Home'],sound:['Mute sound','KeyV'],
  lookLeft:['Look left','ArrowLeft'],lookRight:['Look right','ArrowRight'],lookUp:['Look up','ArrowUp'],lookDown:['Look down','ArrowDown'],
  focus:['Zoom in (hold)','KeyZ'],

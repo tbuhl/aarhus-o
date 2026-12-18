@@ -53,13 +53,21 @@ export function routes(valid,player){
    origin=-1
    update(false,bots)
  }
- function nearest(X,Z,y,max=4,reachable=false){
+ // A strafe can end on either side of the nearest grid point's wall.
+ // Only rejoin a graph node that can actually be walked to from here.
+ function canJoin(X,Z,dx,dz){
+   const n=Math.ceil(Math.hypot(dx,dz)/.1)
+   for(let j=1;j<n;j++)if(!valid(X+dx*j/n,Z+dz*j/n))return false
+   return true
+ }
+ function nearest(X,Z,y,max=4,reachable=false,joining=false){
    let best=-1,score=Infinity,home=index(X,Z)
    for(let j=-max;j<=max;j++)for(let i=-max;i<=max;i++){
      const k=home+i+j*width
      if(reachable&&seen[k]!==tick)continue
      const dx=x(k)-X,dz=z(k)-Z,v=dx*dx+dz*dz
      if(v>=score||base(k)<0||Math.abs(base(k)-y)>1.45)continue
+     if(joining&&!canJoin(X,Z,dx,dz))continue
      best=k;score=v
    }
    return best
@@ -195,7 +203,7 @@ export function routes(valid,player){
  // Short searches reuse the island collision graph and return actual
  // waypoints. Never move a character directly across a wall to recover.
  function shelter(bot,hidden){
-   const p=bot.mesh.position,k=nearest(p.x,p.z,p.y,2,true)
+   const p=bot.mesh.position,k=nearest(p.x,p.z,p.y,2,true,true)
    if(k<0)return null
    const prev=new Map([[k,-1]]),visit=[k]
    for(let i=0;i<visit.length&&i<310;i++){
@@ -215,13 +223,13 @@ export function routes(valid,player){
  }
  function remaining(bot){
    const p=bot.mesh.position
-   const k=seen[bot.node]===tick?bot.node:nearest(p.x,p.z,p.y,3,true)
+   const k=seen[bot.node]===tick&&!bot.trip?bot.node:nearest(p.x,p.z,p.y,3,true)
    return k<0?Infinity:dist[k]
  }
  function next(bot,patrol=false){
    const p=bot.mesh.position
    let k=bot.node
-   if(seen[k]!==tick||Math.hypot(x(k)-p.x,z(k)-p.z)>1.62)k=nearest(p.x,p.z,p.y,2,true)
+   if(seen[k]!==tick||Math.hypot(x(k)-p.x,z(k)-p.z)>1.62)k=nearest(p.x,p.z,p.y,2,true,true)
    if(k<0)return false
    if(Math.hypot(x(k)-p.x,z(k)-p.z)>.0001){
      bot.node=k;bot.goal.set(x(k),base(k),z(k));return true
@@ -237,5 +245,58 @@ export function routes(valid,player){
    bot.prev=k;bot.node=pick;bot.goal.set(x(pick),base(pick),z(pick))
    return pick!==k
  }
- return {sites,update,next,blocked,prepare,battle,remaining,shelter,landing}
+ // Local patrols share the same tested links (including actual doors) as
+ // the evacuation field, without changing its origin or distance values.
+ function pathTo(p,target){
+   const start=nearest(p.x,p.z,p.y,2,true,true),end=nearest(target.x,target.z,0,2,true)
+   if(start<0||end<0||Math.hypot(x(end)-target.x,z(end)-target.z)>1.82)return null
+   // A* with an octile lower bound. Keep this search local even when a
+   // canal puts a visually close entrance on a distant part of the graph.
+   const prev=new Map([[start,-1]]),cost=new Map([[start,0]]),heap=[]
+   function push(k,g){
+     const dx=Math.abs(x(end)-x(k)),dz=Math.abs(z(end)-z(k))
+     const f=g+10*Math.max(dx,dz)+4*Math.min(dx,dz)
+     let i=heap.length
+     while(i&&heap[(i-1)>>1].f>f){heap[i]=heap[(i-1)>>1];i=(i-1)>>1}
+     heap[i]={k,g,f}
+   }
+   function pop(){
+     const first=heap[0],last=heap.pop()
+     if(heap.length){
+       let i=0
+       while(i*2+1<heap.length){
+         let j=i*2+1
+         if(heap[j+1]?.f<heap[j].f)j++
+         if(heap[j].f>=last.f)break
+         heap[i]=heap[j];i=j
+       }
+       heap[i]=last
+     }
+     return first
+   }
+   push(start,0)
+   while(heap.length&&cost.size<4600){
+     const {k,g}=pop()
+     if(cost.get(k)!==g)continue
+     if(k===end){
+       const path=[]
+       for(let n=end;n>=0;n=prev.get(n))path.push({x:x(n),y:base(n),z:z(n)})
+       return path
+     }
+     const bits=links(k)
+     for(let j=0;j<8;j++)if(bits&(1<<j)){
+       const n=k+steps[j],next=g+(j<4?10:14)
+       if(seen[n]!==tick||next>1350||cost.get(n)<=next)continue
+       prev.set(n,k);cost.set(n,next);push(n,next)
+     }
+   }
+   return null
+ }
+ // A player can stand on this connected ground node within pickup range.
+ function pickupPoint(X,Z){
+   const k=index(X,Z)
+   if(seen[k]!==tick||base(k)!==0)return null
+   return {x:x(k),z:z(k)}
+ }
+ return {sites,update,next,blocked,prepare,battle,remaining,shelter,landing,pickupPoint,pathTo}
 }

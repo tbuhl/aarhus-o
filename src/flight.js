@@ -20,12 +20,15 @@ export function travel(s,dt,trace,intercept,decals){
    s.velocity.multiplyScalar(fade)
    s.velocity.y-=12*step
    s.age+=h
+   const water=s.p.y> -1.42&&end.y<= -1.42
+   if(water)end.lerpVectors(s.p,end,(s.p.y+1.42)/(s.p.y-end.y))
    const wall=trace(s.p,end)
    if(intercept?.(s.p,wall?.point||end,s.power,s))return false
    if(wall){
      if(wall.point.y> -1.42)decals.add(wall)
      return false
    }
+   if(water){decals?.splash?.(end);return false}
    if(end.y< -1.42||s.age>=2)return false
    s.p.copy(end)
  }

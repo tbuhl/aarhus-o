@@ -43,6 +43,23 @@ export function dropSites(world,valid,places,models,trace){
    }
    return false
  }
+ // Leave room to interact with entrances, climb from the harbour and
+ // ride either direction without the loot prompt competing for the key.
+ const entrances=world.rooms.flatMap(room=>room.doors.map(([,,w,x,z])=>({x,z,r2:(w+.85)**2})))
+ for(const {base} of valid.lines)entrances.push({...base,r2:4.7**2})
+ const exclusion=new Map()
+ for(const e of entrances){
+   const k=cell(e.x,e.z)
+   for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+     const id=k+4096*i+j
+     if(!exclusion.has(id))exclusion.set(id,[])
+     exclusion.get(id).push(e)
+   }
+ }
+ function clearance(x,z){
+   if(exclusion.get(cell(x,z))?.some(e=>(e.x-x)**2+(e.z-z)**2<e.r2))return false
+   return !valid.building(x,z)&&valid(x-.65,z)&&valid(x+.65,z)&&valid(x,z-.65)&&valid(x,z+.65)
+ }
  const disc=new T.RingGeometry(.19,.2,48).rotateX(-Math.PI/2)
  const beacon=new T.CylinderGeometry(.008,.015,.35,5)
  const colors=[0xffcf61,0x68ecda,0xfa974f,0x91cfff,0xc3e17b,0xb7baff,0xe89bfa,0x5fffb0].map(color=>new T.MeshBasicMaterial({color,transparent:true,opacity:.81,depthWrite:false}))
@@ -61,19 +78,26 @@ export function dropSites(world,valid,places,models,trace){
    ring.position.y=.014;pin.position.y=.34
    g.add(prop,ring,pin)
  }
- function drop(x,z,id,data={},random=Math.random){
+ function drop(x,z,id,data={},random=Math.random,paths){
    if(!valid(x,z))return false
    const base=valid.floor(x,z)
    if(occupied(x,z,data.returned?.25:1.38))return false
+   const stand=paths?.pickupPoint(x,z)
+   if(paths&&(!stand||!clearance(x,z)))return false
    const hit=trace(vec(x,base+.5,z),vec(x,base-.17,z))
    if(!hit||hit.normal.y<.85||hit.point.y>base+.26)return false
+   if(stand){
+     const end=vec(x,hit.point.y+.19,z)
+     const block=trace(vec(stand.x,1.53,stand.z),end)
+     if(block&&block.point.distanceTo(end)>.19)return false
+   }
    const item={...data,id,x,z,y:hit.point.y,angle:random()*Math.PI}
    const key=cell(x,z)
    if(!cells.has(key))cells.set(key,[])
    cells.get(key).push(item)
    items.push(item);return true
  }
- function populate(random){
+ function populate(random,paths){
    // Randomize the opening choices but keep all seven primaries in circulation.
    const shuffled=[1,2,3,4,5,6,7]
    for(let j=6;j>0;j--){
@@ -82,7 +106,7 @@ export function dropSites(world,valid,places,models,trace){
    }
    let order=0
    function cluster(x,z,yaw,near){
-     const a=yaw*Math.PI/180
+     let a=yaw*Math.PI/180
      const pack=[shuffled[order++%7],8,9,random()<.5?10:11]
      const gear=kind=>12+kind*3+(near&&order===1?0:Math.floor(random()**1.8*3))
      if(near)pack.push(pack.at(-1)===10?11:10,gear(0),gear(1),gear(2))
@@ -97,13 +121,30 @@ export function dropSites(world,valid,places,models,trace){
        pack.push(n<.37?21:n<.64?22:n<.77?23:24)
        if(order%3===0)pack.push(order%2?21:24)
      }
-     for(let j=0;j<pack.length;j++)for(let k=0;k<15;k++){
+     // At a landmark or zip exit, rotate the cluster until its primary
+     // can be reached along a clear walking line from the approach.
+     let first=0
+     if(paths&&near){
+       for(let k=0;k<64;k++){
+         const angle=a+k*2.39996323,d=5+(k%4)*1.15
+         const dx=Math.sin(angle)*d,dz=-Math.cos(angle)*d
+         let open=true
+         for(let t=.08;t<d;t+=.08)if(!valid(x+dx*t/d,z+dz*t/d)){open=false;break}
+         if(open&&drop(x+dx,z+dz,pack[0],{},random,paths)){
+           a=angle;first=1;break
+         }
+       }
+     }
+     for(let j=first;j<pack.length;j++)for(let k=0;k<15;k++){
        const side=k===0?(j%2?.63:-.63):(random()-.5)*5
        const fwd=k===0?Math.floor(j/2)*1.32+(near?3.9:0):(near?2:0)+random()*5.4
-       if(drop(x+Math.sin(a)*fwd+Math.cos(a)*side,z-Math.cos(a)*fwd+Math.sin(a)*side,pack[j],{},random))break
+       if(drop(x+Math.sin(a)*fwd+Math.cos(a)*side,z-Math.cos(a)*fwd+Math.sin(a)*side,pack[j],{},random,paths))break
      }
    }
-   for(const [,x,z,yaw] of places)cluster(x,z,yaw,true)
+   for(const [,x,z,yaw] of places)if(!paths||z<805)cluster(x,z,yaw,true)
+   // Supply the street end of each roof route. Randomize the direction
+   // of the cluster and keep the boarding circle clear.
+   if(paths)for(const {base} of valid.lines)cluster(base.x,base.z,random()*360,true)
    const seeds=[...world.lamps,...world.benches,...world.trees,...world.bollards]
    for(let i=0;i<2400&&order<390;i++){
      const p=seeds[Math.floor(random()*seeds.length)],a=random()*6.28
@@ -121,7 +162,7 @@ export function dropSites(world,valid,places,models,trace){
  populate(Math.random)
  const crates=[],caseMesh=caseModel(),crateRing=new T.RingGeometry(.54,.56,56).rotateX(-Math.PI/2)
  function crate(bot){
-   const {x,y,z}=bot.mesh.position
+   const {x,y,z}=bot.crateSite||bot.mesh.position
    const floor=trace(vec(x,y+.4,z),vec(x,y-.18,z))
    const root=new T.Group(),marker=new T.Mesh(crateRing,colors[0]),pin=new T.Mesh(beacon,colors[0])
    marker.position.y=.024;pin.position.y=.78;pin.scale.y=1.48
@@ -202,9 +243,9 @@ export function dropSites(world,valid,places,models,trace){
    items=layout.items;cells=layout.cells
    lastX=Infinity;nearby.length=0;group.clear()
  }
- function beginRound(random){
+ function beginRound(random,paths){
    use({items:[],cells:new Map()})
-   populate(random)
+   populate(random,paths)
  }
  function restore(){
    if(items!==exploration.items)use(exploration)

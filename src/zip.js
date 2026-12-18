@@ -90,6 +90,7 @@ export function station(player,lines){
 }
 
 export function board(p,line,game,audio){
+ if(line.rider){game.say('Zip line in use');return}
  game.pause();game.recovery.cancel()
  const down=p.rooftop
  p.zipBase=line.base
@@ -99,19 +100,23 @@ export function board(p,line,game,audio){
 }
 export function ride(p,dt,audio){
  const o=p.crossing,line=o.zip
- const t=Math.min(1,(o.time+=dt)/o.duration)
- const a=o.down?line.top:line.base,b=o.down?line.base:line.top
+ const {point,t,tuck}=rideSample(o,dt)
+ p.x=point.x;p.z=point.z;p.y=point.y;p.tuck=tuck
+ if(t===1){
+   Object.assign(p,o.down?line.base:line.top,{crossing:null,grounded:true,tuck:0,rooftop:!o.down})
+   audio.fx('clip')
+ }
+}
+
+export function rideSample(o,dt){
+ const line=o.zip,t=Math.min(1,(o.time+=dt)/o.duration)
+ const a=o.down?line.top:line.base
  // Briefly centre under the trolley, then ease into constant cable speed.
  const u=smoothstep(o.time,0,.24)
  const v=Math.max(0,(o.time-.24)/(o.duration-.24))
  const f=(v<.12?v*v/.24:v>.88?.88-(1-v)**2/.24:v-.06)/.88
  const point=line.ride((o.down?1-f:f)*line.length)
- p.x=point.x+(o.x0-a.x)*(1-u)
- p.z=point.z+(o.z0-a.z)*(1-u)
- p.y=point.y
- p.tuck=.32*u*(1-smoothstep(v,.91,1))
- if(t===1){
-   Object.assign(p,b,{crossing:null,grounded:true,tuck:0,rooftop:!o.down})
-   audio.fx('clip')
- }
+ point.x+=(o.x0-a.x)*(1-u)
+ point.z+=(o.z0-a.z)*(1-u)
+ return {point,t,tuck:.32*u*(1-smoothstep(v,.91,1))}
 }

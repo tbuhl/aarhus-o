@@ -8,6 +8,7 @@ import {dropSites} from './loot.js'
 import {el} from './ui.js'
 
 import {recovery,supplies,supply} from './recovery.js'
+import {flashTime,shotEffects} from './shotEffects.js'
 import {shot,travel} from './flight.js'
 
 // Per-item game balance. Power stays with a projectile through equipment swaps.
@@ -18,11 +19,22 @@ const balance=[
 export function play({renderer,stop,world,valid,places,water,player,camera,cfg,keys,audio,canvas,playing}){
  const glass=windows(scene,audio,player)
  const trace=contact(water,world.trees),decals=impacts(),equipmentView=equipment(trace)
- const mark=decals.add
- decals.add=wall=>wall.pane?glass.shatter(wall):mark(wall)
+ const mark=decals.add,fx=shotEffects(camera)
+ decals.add=wall=>{
+   if(wall.pane)glass.shatter(wall)
+   else mark(wall)
+   fx.impact(wall.point,wall.normal,wall.pane?'glass':wall.metal?'metal':'dust')
+ }
+ decals.splash=point=>fx.impact(point,vec(0,1,0),'water')
  const loot=dropSites(world,valid,places,equipmentView.models,trace)
  const make=(id,rounds=balance[id][0])=>({id,rounds})
- const state={vitals:{live:false,hp:100,score:0,won:false},meds:Object.fromEntries(supplies.map(o=>[o.id,0])),gear:[null,null,null],slots:[make(0),null,null],active:0,lastPrimary:1,stock:{8:0,9:0},owned:new Set(),optics:[0,0,0],get optic(){return this.optics[this.lastPrimary]},aim:0,kick:0,lift:0,drift:0,near:null}
+ function startingKit(){
+   return {slots:[make(0),null,null],active:0,lastPrimary:1,stock:{8:0,9:0},
+     owned:new Set(),optics:[0,0,0],gear:[null,null,null],meds:Object.fromEntries(supplies.map(o=>[o.id,0]))}
+ }
+ const state={...startingKit(),vitals:{live:false,hp:100,score:0,won:false},
+   get optic(){return this.optics[this.lastPrimary]},aim:0,kick:0,lift:0,drift:0,near:null}
+ let savedKit=null
  const held=()=>state.slots[state.active],activeOptic=()=>state.active?state.optic:0
  const shots=[],tracers=[]
  const traceMat=new T.MeshBasicMaterial({color:0xffdd97,transparent:true,opacity:.77,depthWrite:false})
@@ -38,6 +50,29 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
    if(toggleAim())latched=!latched&&!care.active&&!loading
    else aim=true
  }
+ function runHeld(){
+   const b=cfg.bindings
+   return keys.has(b.run)||b.run==='ShiftLeft'&&keys.has('ShiftRight')&&!Object.values(b).includes('ShiftRight')
+ }
+ const lungs=state.lungs={left:5,steady:0,spent:false}
+ const indicator=el('breathing')
+ function steadyAim(dt,aiming){
+   const scoped=aiming&&activeOptic()===11&&state.aim>.9&&player.grounded
+   const pressed=runHeld()
+   if(!pressed&&lungs.left>=2)lungs.spent=false
+   const holding=scoped&&pressed&&!lungs.spent
+   if(holding){
+     lungs.left=Math.max(0,lungs.left-dt)
+     if(lungs.left<1e-6){lungs.left=0;lungs.spent=true}
+   }else lungs.left=Math.min(5,lungs.left+dt*.625)
+   lungs.steady+=((holding?1:0)-lungs.steady)*(1-Math.exp(-dt*10))
+   indicator.hidden=!scoped
+   if(!scoped)return
+   const label=lungs.spent?(lungs.left<2?'Recovering':'Release key'):holding?'Steady':'Hold breath'
+   if(el('breathAction').textContent!==label)el('breathAction').textContent=label
+   indicator.classList.toggle('empty',lungs.spent)
+   el('lungFill').style.transform='scaleX('+lungs.left/5+')'
+ }
  const slow=()=>wantsAim()||state.aim>.04||keys.has(cfg.bindings.focus)
  function say(msg){
    if(!el('inventory').hidden){el('invFeedback').textContent=msg;return}
@@ -49,7 +84,7 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
    loading=0;pause();return true
  }
  function pause(){
-   fire=aim=latched=queue=false;state.aim=0
+   fire=aim=latched=queue=false;state.aim=lungs.steady=0;indicator.hidden=true
    el('dot').hidden=false
  }
  function switchTo(i){
@@ -113,6 +148,11 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
      state.gear[slot]=next
      loot.take(item,old)
      say(labels[id]+' equipped')
+   }
+   const {live,zone,pacing}=state.vitals
+   if(live&&zone&&pacing&&pacing.firstPickup==null){
+     pacing.firstPickup=pacing.elapsed
+     pacing.item=id
    }
    if(id>=8)audio.fx('equip')
    refresh=0
@@ -197,20 +237,49 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
    if(!m)return
    shots.push({...path,m})
    m.visible=true;h.rounds--;delay=interval
-   flash=.045;state.kick=Math.min(1.7,state.kick+kick)
+   flash=flashTime;onFire?.()
+   state.kick=Math.min(1.7,state.kick+kick)
    rest=.205
    const impulse=(.022+kick*.041)*(1-.29*state.aim)
    vertical+=impulse;lateral+=(Math.random()-.5)*impulse*.63
    audio.fx('shot',kick)
  }
- let segment=null
- function newRound(random){
-   glass.reset()
-   if(random)loot.beginRound(random)
-   for(const h of state.slots)if(h)h.rounds=balance[h.id][0]
+ let segment=null,onFire=null
+ function resetActions(){
+   pause()
+   lungs.left=5;lungs.spent=false
+   glass.reset();decals.clear();fx.clear()
    for(const s of shots)s.m.visible=false
-   shots.length=0;loading=delay=rest=vertical=lateral=state.lift=state.drift=state.kick=0
-   el('roundTip').hidden=true
+   shots.length=loading=delay=rest=vertical=lateral=state.lift=state.drift=state.kick=0
+   flash=swap=notice=refresh=0;lastHud='';state.near=null
+   el('notice').hidden=el('pickup').hidden=el('roundTip').hidden=true
+   el('reloadProgress').style.transform='scaleX(0)'
+ }
+ function newRound(random,paths){
+   resetActions()
+   if(random){
+     // Swap the complete loadout. Keep the shared state object used by the
+     // HUD and inventory, but never mutate exploration items during BR.
+     const kit=startingKit()
+     savedKit=Object.fromEntries(Object.keys(kit).map(key=>[key,state[key]]))
+     Object.assign(state,kit)
+     loot.beginRound(random,paths)
+   }else{
+     for(const h of state.slots)if(h)h.rounds=balance[h.id][0]
+   }
+   care.reset()
+ }
+ function endRound(){
+   fx.clear();flash=0
+   if(savedKit){
+     Object.assign(state,savedKit)
+     savedKit=null
+     loot.restore()
+     resetActions()
+   }
+   care.reset()
+   loot.clearCrates()
+   state.near=null
  }
  function fly(dt){
    for(let j=shots.length-1;j>=0;j--){
@@ -283,10 +352,11 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
        else{h.rounds+=n;state.stock[pool]-=n};audio.fx('equip')
      }
    }
-   if(care.active&&(keys.has(b.run)||b.run==='ShiftLeft'&&!Object.values(b).includes('ShiftRight')&&keys.has('ShiftRight')))care.cancel()
+   if(care.active&&runHeld())care.cancel()
    care.update(dt)
    const aiming=wantsAim()
    state.aim+=((aiming?1:0)-state.aim)*(1-Math.exp(-dt*22))
+   steadyAim(dt,aiming)
    el('notice').style.visibility=el('pickup').style.visibility=state.aim>.5?'hidden':'visible'
    notice-=dt;if(notice<=0)el('notice').hidden=true
    refresh-=dt
@@ -300,7 +370,7 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
  // angle unchanged so releasing aim never accumulates drift.
  const breath={pitch:0,yaw:0}
  function sway(){
-   const t=heldTime,amount=state.aim**2*(1+.25*Math.min(2,player.motion||0))
+   const t=heldTime,amount=state.aim**2*(1-.83*lungs.steady)*(1+.25*Math.min(2,player.motion||0))
    breath.pitch=amount*(.00143*Math.sin(t*2.08)+.00031*Math.sin(t*3.67))
    breath.yaw=amount*(.00118*Math.cos(t*1.49)+.00028*Math.sin(t*3.31))
    return breath
@@ -311,5 +381,5 @@ export function play({renderer,stop,world,valid,places,water,player,camera,cfg,k
    const dip=Math.max(player.tuck,care.active?care.dip:swap/.23)
    equipmentView.render(renderer,camera,held().id,activeOptic(),state.aim,steps+heldTime*.22,Math.min(1,speed/4)*cfg.bob/100,state.kick,dip,flash,loading?1-loading/1.1:0,player.grounded?0:player.vy)
  }
- return {openings:glass.openings,say,state,bag,slow,sway,recovery:care,newRound,onSegment:fn=>segment=fn,absorb:(slot,n)=>absorb(state,slot,n),shots,loot,decals,press,pause,zoom,viewZoom,equipmentView,draw,update,trace}
+ return {openings:glass.openings,say,state,bag,slow,sway,runHeld,recovery:care,newRound,endRound,fx,onFire:fn=>onFire=fn,onSegment:fn=>segment=fn,absorb:(slot,n)=>absorb(state,slot,n),shots,loot,decals,press,pause,zoom,viewZoom,equipmentView,draw,update,trace}
 }

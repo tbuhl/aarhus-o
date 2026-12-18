@@ -11,7 +11,10 @@ export function clock(seconds){
 export const margin=(z,p)=>z.r-Math.hypot(p.x-z.x,p.z-z.z)
 export function circle(end,t){
  const phase=Math.min(5,Math.floor(t/100)),local=t-phase*100
- const mix=Math.min(1,Math.max(0,(local-30)/70))
+ const progress=Math.min(1,Math.max(0,(local-30)/70))
+ // Spend more of the last phase at close quarters. The final radius
+ // reaches zero at exactly 10:00, with no change to the first five rings.
+ const mix=phase===5?1-(1-progress)**2:progress
  // All rings contain the final point. The center never travels faster
  // than the edge closes, so each new area is inside the previous one.
  const ring=r=>({x:end.x+(-30-end.x)*r/875,z:end.z+(130-end.z)*r/875,r})

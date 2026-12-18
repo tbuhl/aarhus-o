@@ -180,6 +180,18 @@ function tailor(index){
 
 export function runners(){
  const templates=looks.map((_,i)=>tailor(i))
+ // A shared trolley and two harness straps keep riders visibly attached.
+ const harness=new T.Group()
+ const buckle=new T.MeshStandardMaterial({color:0xe9a635,metalness:.55,roughness:.36})
+ const strap=new T.MeshStandardMaterial({color:0x262b2c,roughness:.8})
+ const car=new T.Mesh(new T.BoxGeometry(.2,.19,.33),buckle)
+ car.position.y=2.6;harness.add(car)
+ for(const side of [-1,1]){
+   const webbing=new T.Mesh(new T.CylinderGeometry(.016,.023,1.43,6),strap)
+   webbing.position.set(side*.095,1.85,-.045)
+   webbing.rotation.z=side*.128;webbing.rotation.x=.066
+   harness.add(webbing)
+ }
  // Project an articulated, soft-edged footprint along the sun direction.
  // The large world shadow map can remain cached while the characters run.
  const shadow=new T.PlaneGeometry(3,3.8).rotateX(-Math.PI/2).translate(0,0,-1)
@@ -288,7 +300,20 @@ export function runners(){
        foot.rotation.x=.31
      }
    }
-   function landed(){blob.visible=true;body.rotation.x=0;animate(0,0,0,0,0)}
-   return {mesh,animate,fall,airborne,landed}
+   let trolley
+   function unclip(){if(trolley)trolley.visible=false}
+   function hanging(t){
+     if(!trolley){trolley=harness.clone();mesh.add(trolley)}
+     trolley.visible=true
+     airborne(t,1)
+     chest.rotation.x=-.19
+     for(const [hip,knee] of feet){
+       hip.rotation.x=-.74
+       knee.rotation.x=1.09
+     }
+   }
+   function landed(){unclip();blob.visible=true;body.rotation.x=0;animate(0,0,0,0,0)}
+   const muzzle=out=>chest.localToWorld(out.set(-.023,.429,.559))
+   return {mesh,animate,fall,airborne,landed,muzzle,hanging,unclip}
  }
 }

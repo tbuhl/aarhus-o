@@ -64,6 +64,9 @@ try{
    assert(result.valid&&result.sectors>=2&&result.level===i+1&&result.count===20+10*i&&result.min>=28&&result.max<=200)
  }
  await start(0)
+ // The movement preview advances three game seconds before the armour
+ // check. Keep other bots from hitting the player during that setup.
+ await page.evaluate(()=>{for(const bot of testWorld.round.bots)bot.wait=200})
  await shot('bots')
  const moving=await page.evaluate(()=>{
    const {round}=testWorld
@@ -91,7 +94,9 @@ try{
    if(bot.life>=100||bot.life<=0)throw Error('Game projectile failed to register against bot')
    game.state.gear[2]={id:18,durability:65}
    game.state.gear[1]={id:15,durability:65}
-   bot.wait=.4
+   // Keep the shooter in this return-fire scenario. Cover and healing
+   // have their own test, and retreat can take longer than the sample.
+   bot.meds=0;bot.wait=.4
    const random=Math.random
    Math.random=()=>.5
    try{

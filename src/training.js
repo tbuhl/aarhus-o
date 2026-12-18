@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {scene} from './geometry.js'
+import {scene,vec} from './geometry.js'
 import {dockPoint,dockAngle,plazaY,deckY} from './physics.js'
 import {el} from './ui.js'
 
@@ -118,6 +118,9 @@ export function training(player,game,audio){
      best=t;nearest=u
    }
    if(!best)return false
+   const normal=vec(best.nx,0,best.nz)
+   if(normal.x*dx+normal.z*dz>0)normal.negate()
+   game.fx.impact(from.clone().lerp(to,nearest),normal,'metal')
    best.wait=.78;count++;score+=points[best.kind];tally()
    el('practiceGain').textContent=names[best.kind]+'  +'+points[best.kind]
    el('practiceGain').hidden=false;feedback=.76

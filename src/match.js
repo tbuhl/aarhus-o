@@ -6,6 +6,7 @@ import {circle,clock,duration,boundary,margin} from './royale.js'
 import {absorb,durability} from './inventory.js'
 import {feedback} from './feedback.js'
 import {runners} from './runners.js'
+import {patrols} from './patrol.js'
 import {routes} from './routes.js'
 import {scene,vec} from './geometry.js'
 import {el} from './ui.js'
@@ -23,10 +24,11 @@ function botGear(random){
  const level=()=>Math.floor(random()**1.5*3)
  return [null,item(15+level()),item(18+level())]
 }
-export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetIsland}){
+export function match({cfg,keys,rooms,player,valid,trace,audio,game,canvas,stop,resetIsland}){
  const root=new T.Group(),create=runners()
  scene.add(root)
  const bots=[],bolts=[]
+ const patrol=patrols({valid,rooms,trace,player,root})
  const drop=insertion({player,valid,roofs:valid.roofs,bots,cfg,keys,game,audio,create})
  let choice=0,mode=levels[0],target=mode.count,paths,repath=0
  const avatar=create(-1),wall=boundary()
@@ -88,7 +90,12 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
  function select(i){
    choice=i
    Array.from(picker.children).forEach((btn,j)=>btn.setAttribute('aria-pressed',j===i))
-   el('beginMatch').textContent=royale?'Start battle royale':'Start level '+(i+1)
+   updateStart()
+ }
+ function updateStart(){
+   const repeat=panel.classList.contains('finished')&&status.royale&&choice===status.level-1
+   el('beginMatch').textContent=!royale?'Start level '+(choice+1):input.value?'Play match code':
+     repeat?'Rematch · '+royaleLevels[choice].name:'Start battle royale'
  }
  function choose(br){
    if(preparing||status.live)return
@@ -104,10 +111,11 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
      picker.append(btn)
    })
    el('matchCopy').textContent=br?
-    'Jump from the plane and steer to the island. Press your jump key again to deploy early. The parachute opens automatically at 112 m. Last survivor wins within 10 minutes.':
+    'Start with a loaded sidearm and 100 HP. Your exploration gear stays safe. Press jump to exit the plane and again to deploy early. Auto-deploy at 112 m. Last survivor wins. At 10:00, the closest survivor to the final point wins.':
     'Opponents start on reachable ground within 200 m. Defeat them all to win. Your gear carries over and loaded rounds refresh.'
    select(choice)
  }
+ input.oninput=updateStart
  el('classicMode').onclick=()=>choose(false)
  el('royaleMode').onclick=()=>choose(true)
  choose(false)
@@ -128,12 +136,10 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
    }
  }
  function clear(){
+   for(const b of bots)patrol.release(b)
    drop.reset();ending=0;effects.clear();audio.silence()
    wall.hide();status.zone=null
-   game.recovery.reset()
-   game.loot.clearCrates()
-   game.loot.restore()
-   game.state.near=null
+   game.endRound()
    el('received').hidden=el('dealt').hidden=true
    taken=dealt=0
    paths=null;root.clear();bots.length=bolts.length=0;flash=hit=0
@@ -159,7 +165,8 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
      el('matchCopy').textContent='Resume the round or go back to exploring the island.'
      el('beginMatch').textContent='Resume'
    }else{
-     if(end&&status.won)choice=Math.min(2,status.level)
+     if(end&&royale)choice=status.level-1
+     else if(end&&status.won)choice=Math.min(2,status.level)
      choose(royale)
      if(end)el('matchCopy').textContent=status.reason||(royale?(status.won?'You outlasted the field.':'Another survivor took you out.'):
        status.won?'All '+target+' opponents eliminated.':'You eliminated '+status.score+' of '+target+' opponents.')
@@ -180,7 +187,8 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
    if(preparing)return
    if(status.live){close();return}
    if(royale&&!input.reportValidity())return
-   const seed=royale?input.value.toUpperCase()||matchCode():null
+   let seed=royale?input.value.toUpperCase()||matchCode():null
+   if(royale&&!input.value)while(seed===previous?.code)seed=matchCode()
    status.seed=seed
    const random=stream(seed,'bots'),shape=stream(seed,'appearance')
    clear();stop()
@@ -215,21 +223,23 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
      }
    }
    Object.assign(status,{live:true,royale,score:0,hp:100,won:false,level:choice+1,target,origin:{x:player.x,z:player.z},
-     longest:0,place:0,reason:'',zone:end?circle(end,0):null})
-   elapsed=lastPing=stormTick=0;repath=.85
+     longest:0,place:0,reason:'',zone:end?circle(end,0):null,
+     pacing:royale?{elapsed:0,landed:null,firstPickup:null,firstContact:null,survivors:[target+1],tiebreak:false}:null})
+   elapsed=lastPing=stormTick=visibleUntil=0;repath=.85
    for(const [i,p] of points.entries()){
-     const {mesh,animate,fall,airborne,landed}=create(i,shape)
+     const {mesh,animate,fall,airborne,landed,muzzle,hanging,unclip}=create(i,shape)
      mesh.position.set(p.x,p.y,p.z)
      mesh.rotation.y=Math.atan2(player.x-p.x,player.z-p.z)
      root.add(mesh)
-     bots.push({mesh,animate,fall,airborne,landed,carry:1+Math.floor(random()*7),gear:mode.expert?botGear(random):null,meds:2,
+     bots.push({mesh,animate,fall,airborne,landed,muzzle,hanging,unclip,travel:'walking',search:i*.047,visibleUntil:0,carry:1+Math.floor(random()*7),gear:mode.expert?botGear(random):null,meds:2,
        memory:0,lastSeen:vec(),dodge:0,rest:0,aid:null,retry:0,step:0,node:p.k,spawn:mesh.position.clone(),goal:mesh.position.clone(),
        phase:i*3.93,life:mode.hp,turn:i%2?1:-1,speed:mode.speed*(.86+.25*random()),
        heading:random()*6.28,roam:0,pace:.12+random()*.75,enemy:null,
        wait:2.6+random()*3,check:random()*.25,seen:false,fire:0,flinch:0})
    }
-   game.newRound(royale?stream(seed,'loot'):null)
+   game.newRound(royale?stream(seed,'loot'):null,paths)
    if(royale){
+     patrol.start(paths,status.pacing,status.level)
      drop.start(paths,stream(seed,'flight'),stream(seed,'exits'))
      previous={code:seed,level:choice}
      input.value=''
@@ -238,6 +248,7 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
  }
  function finish(won,reason='',place=won?1:bots.length+1){
    status.place=place;status.reason=reason
+   if(status.pacing)status.pacing.remaining=bots.length+Number(status.hp>0)
    status.won=won;status.live=false
    if(won&&effects.recent){stop();ending=1.55;return}
    clear();refresh();show(true)
@@ -245,6 +256,12 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
  function remove(bot){
    const index=bots.indexOf(bot)
    if(index<0)return
+   if(bot.travel==='riding'){
+     bot.unclip()
+     bot.crateSite=bot.trip.site.line.base
+   }
+   if(bot.travel==='gliding')bot.crateSite=bot.trip.roof.end
+   patrol.release(bot)
    effects.down(bot,game.loot.crate(bot));bots.splice(index,1)
  }
  function intercept(from,to,power=42,path=null,limit=Infinity){
@@ -265,6 +282,7 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
    first.threat=owner||player
    effects.spray(point,from,first.mesh.position.y)
    if(!owner){
+     if(status.pacing)status.pacing.firstContact??=elapsed
      hit=.16;dealt=first.life<=0?0:1.15
      if(first.life>0)audio.fx('hit')
      el('dealt').textContent=(zone==='head'?'Headshot':zone)+'   ·   '+loss+(first.life<=0?'   /   Out':'')
@@ -282,6 +300,10 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
  }
  function storm(dt){
    const z=status.zone=circle(status.zone.end,elapsed)
+   const stats=status.pacing
+   stats.elapsed=elapsed
+   if(!player.air)stats.landed??=elapsed
+   if(stats.survivors.length<z.phase)stats.survivors.push(bots.length+1)
    wall.draw(z,player)
    stormTick+=dt
    while(stormTick>=1){
@@ -295,6 +317,7 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
    if(!status.hp){finish(false,'Caught outside the circle.');return true}
    if(!bots.length){finish(true);return true}
    if(elapsed>=duration){
+     stats.tiebreak=true
      const dist=margin(z,player)
      const rank=1+bots.filter(b=>margin(z,b.mesh.position)>dist).length
      finish(rank===1,'The closest survivor to the final point wins.',rank)
@@ -302,15 +325,21 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
    }
    return false
  }
+ // A flash can be noticed between perception checks. Give either shooter
+ // a short extra visibility window, still subject to the same sight lines.
+ let visibleUntil=0
+ game.onFire(()=>{if(status.live)visibleUntil=elapsed+.55})
+ const reveal=18
  // The nearest visible rival may be the player or another independent bot.
  function findRival(b,origin,center,d){
-   let best=mode.range,enemy=null
-   if(!player.air&&d<best&&!trace(origin,center)){best=d;enemy=player}
+   let best=mode.range+reveal,enemy=null
+   if(!player.air&&d<(elapsed<visibleUntil?best:mode.range)&&!trace(origin,center)){best=d;enemy=player}
    if(royale){
      for(const other of bots){
        if(other===b||other.flight)continue
        const q=other.mesh.position,dx=q.x-origin.x,dz=q.z-origin.z
-       if(dx*dx+dz*dz>=best*best)continue
+       const reach=elapsed<other.visibleUntil?best:Math.min(mode.range,best)
+       if(dx*dx+dz*dz>=reach*reach)continue
        if(!trace(origin,vec(q.x,q.y+1.32,q.z))){best=Math.hypot(dx,dz);enemy=other}
      }
    }
@@ -373,6 +402,7 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
    el('damage').style.opacity=Math.max(0,flash*2.7)
    el('confirmHit').style.opacity=Math.min(1,Math.max(0,hit*12))
    if(!royale&&repath<=0){paths.update(false,bots);repath=.82}
+   patrol.beginFrame()
    const center=pos()
    let nearest=Infinity,bearing=0
    for(const b of bots){
@@ -384,6 +414,7 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
      b.memory-=dt
      if(b.check<=0||b.enemy?.life<=0){
        b.enemy=findRival(b,origin,center,range)
+       if(b.enemy===player&&status.pacing)status.pacing.firstContact??=elapsed
        b.check=(mode.expert?.19:royale?.38:range<mode.range?.16:.37)+Math.random()*.09
        if(b.enemy&&mode.expert){
          const q=b.enemy===player?player:b.enemy.mesh.position
@@ -396,64 +427,70 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
      const tracking=mode.expert&&!b.seen&&b.memory>0&&p.distanceToSquared(b.lastSeen)>5
      const aimAt=tracking?b.lastSeen:opponent?vec(opponent.x,opponent.y+1.32,opponent.z):center
      const dx=aimAt.x-p.x,dz=aimAt.z-p.z,d=Math.hypot(dx,dz)
-     let vx=0,vz=0,rush=false,patrol=false
+     let vx=0,vz=0,rush=false,roaming=false
      if(royale){
        const z=status.zone
        const outside=margin(z,p)<6
        const deadline=z.closing?z.change:z.change+70
        const due=margin(z.next,p)<3&&deadline<(mode.expert?47:30)+b.pace*65
        // Account for long detours around canals, even inside the current ring.
-       const late=paths.remaining(b)*1.32>Math.max(0,z.time-20)*b.speed
+       const late=b.trip?.onRoof?z.time<36:paths.remaining(b)*1.32>Math.max(0,z.time-20)*b.speed
        rush=outside||late||due||z.time<15
        if(b.seen&&p.distanceToSquared(z.end)<1.2)rush=false
-       patrol=!rush&&!b.seen
-       if(tracking&&patrol)b.heading=Math.atan2(dx,dz)
+       roaming=!rush&&!b.seen
+       if(tracking&&roaming)b.heading=Math.atan2(dx,dz)
        else if((b.roam-=dt)<=0){b.heading+=1+Math.random()*4.25;b.roam=2+Math.random()*5}
      }
-     const recovering=recover(b,dt,rush,center)
+     const startX=p.x,startZ=p.z
+     const navigating=royale&&patrol.tick(b,dt,elapsed,status.zone,rush)
+     if(b.travel==='gliding'||b.travel==='riding')continue
+     const recovering=!navigating&&recover(b,dt,rush,center)
      const following=recovering||rush||!b.seen
      b.rest+=((b.aid?.time>0?1:0)-b.rest)*(1-Math.exp(-dt*7))
-     if(following){
-       if(recovering||paths.next(b,patrol)){
-         vx=b.goal.x-p.x;vz=b.goal.z-p.z
-         const pace=recovering?1.37:patrol?(tracking?1:.32):royale?1.52:1
-         const scale=Math.min(1,b.speed*pace*dt/(Math.hypot(vx,vz)||1))
-         vx*=scale;vz*=scale
-       }
-     }else{
-       if(mode.expert&&(b.dodge-=dt)<=0){b.turn*=-1;b.dodge=.52+Math.random()*1.17}
-       const drift=mode.expert?b.turn*(.52+.22*Math.sin(elapsed*3+b.phase)):Math.sin(elapsed*.97+b.phase)*b.turn*.44
-       const forward=d>15?.59:d<5?-.56:0
-       vx=(dx*forward+dz*drift)*dt*b.speed/Math.max(.1,d)
-       vz=(dz*forward-dx*drift)*dt*b.speed/Math.max(.1,d)
-       b.prev=b.node=-1
-     }
-     const startX=p.x,startZ=p.z
-     let X=p.x+vx,Z=p.z+vz
-     // Keep a queue on narrow paths. Sidestep only on reaching open ground.
-     for(const o of bots){
-       if(o===b||o.flight)continue
-       const x=X-o.mesh.position.x,z=Z-o.mesh.position.z
-       if(x*x+z*z>=.77**2)continue
+     if(!navigating){
        if(following){
-         const ahead=royale?p.distanceToSquared(status.zone.end)>o.mesh.position.distanceToSquared(status.zone.end):o.mesh.position.distanceToSquared(center)<p.distanceToSquared(center)
-         if(x*vx+z*vz<0&&ahead){
-           X=p.x+vx*.5;Z=p.z+vz*.5
+         if(recovering||paths.next(b,roaming)){
+           vx=b.goal.x-p.x;vz=b.goal.z-p.z
+           const pace=recovering?1.37:roaming?(tracking?1:.32):royale?1.52:1
+           const scale=Math.min(1,b.speed*pace*dt/(Math.hypot(vx,vz)||1))
+           vx*=scale;vz*=scale
          }
-         continue
+       }else{
+         if(mode.expert&&(b.dodge-=dt)<=0){b.turn*=-1;b.dodge=.52+Math.random()*1.17}
+         const drift=mode.expert?b.turn*(.52+.22*Math.sin(elapsed*3+b.phase)):Math.sin(elapsed*.97+b.phase)*b.turn*.44
+         const forward=d>15?.59:d<5?-.56:0
+         vx=(dx*forward+dz*drift)*dt*b.speed/Math.max(.1,d)
+         vz=(dz*forward-dx*drift)*dt*b.speed/Math.max(.1,d)
+         b.prev=b.node=-1
        }
-       const dist=Math.max(.001,Math.hypot(x,z)),f=Math.min(.77-dist,dt*1.6)/dist
-       X+=x*f;Z+=z*f
+       let X=p.x+vx,Z=p.z+vz
+       // Keep a queue on narrow paths. Sidestep only on reaching open ground.
+       for(const o of bots){
+         if(o===b||o.flight||Math.abs(o.mesh.position.y-p.y)>1.7)continue
+         const x=X-o.mesh.position.x,z=Z-o.mesh.position.z
+         if(x*x+z*z>=.77**2)continue
+         if(following){
+           const ahead=royale?p.distanceToSquared(status.zone.end)>o.mesh.position.distanceToSquared(status.zone.end):o.mesh.position.distanceToSquared(center)<p.distanceToSquared(center)
+           if(x*vx+z*vz<0&&ahead){
+             X=p.x+vx*.5;Z=p.z+vz*.5
+           }
+           continue
+         }
+         const dist=Math.max(.001,Math.hypot(x,z)),f=Math.min(.77-dist,dt*1.6)/dist
+         X+=x*f;Z+=z*f
+       }
+       const can=(x,z)=>valid(x,z)&&Math.abs(valid.floor(x,z)-p.y)<.22
+       if(can(X,Z)){p.x=X;p.z=Z}
+       else if(recovering){b.aid=null;b.retry=1}
+       else if(following)paths.blocked(b,bots)
+       else if(can(startX+vx,startZ+vz)){p.x+=vx;p.z+=vz}
+       else if(can(X,p.z))p.x=X
+       else if(can(p.x,Z))p.z=Z
+       else{b.turn*=-1;b.node=-1}
+       p.y=valid.floor(p.x,p.z)
+     }else{
+       vx=p.x-startX;vz=p.z-startZ
      }
-     const can=(x,z)=>valid(x,z)&&Math.abs(valid.floor(x,z)-p.y)<.22
-     if(can(X,Z)){p.x=X;p.z=Z}
-     else if(recovering){b.aid=null;b.retry=1}
-     else if(following)paths.blocked(b,bots)
-     else if(can(startX+vx,startZ+vz)){p.x+=vx;p.z+=vz}
-     else if(can(X,p.z))p.x=X
-     else if(can(p.x,Z))p.z=Z
-     else{b.turn*=-1;b.node=-1}
-     p.y=valid.floor(p.x,p.z)
      const speed=Math.hypot(p.x-startX,p.z-startZ)/dt
      const angle=b.seen&&!recovering?Math.atan2(dx,dz):speed<.1?b.mesh.rotation.y:Math.atan2(vx,vz)
      const delta=angle-b.mesh.rotation.y
@@ -472,6 +509,8 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
        const aim=aimAt.clone().add(vec((Math.random()-.5)*mode.scatter,(Math.random()-.5)*(mode.expert?1.48:1.95)-.17,(Math.random()-.5)*mode.scatter))
        const path=shot(origin,aim.sub(origin),'standard',mode.power)
        path.owner=b;bolts.push(path)
+       b.visibleUntil=elapsed+.55
+       game.fx.muzzle(b.muzzle)
        b.wait=mode.delay*(.86+Math.random()*.42);b.fire=1
        if(!opponent)lastPing=.46-.082*status.level
        if(range<145)audio.at('report',origin)
@@ -492,5 +531,5 @@ export function match({cfg,keys,player,valid,trace,audio,game,canvas,stop,resetI
  el('modeButton').onclick=()=>show()
  el('beginMatch').onclick=start;el('leaveMatch').onclick=leave
  refresh()
- return {drop,fall,update,show,close,leave,start,intercept,status,bots,bolts,select,choose,get preparing(){return preparing},get ending(){return ending>0}}
+ return {drop,patrol,fall,update,show,close,leave,start,intercept,status,bots,bolts,select,choose,get preparing(){return preparing},get ending(){return ending>0}}
 }

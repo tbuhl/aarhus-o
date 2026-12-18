@@ -6,13 +6,13 @@ Start at the timber footbridge facing Isbjerget and Lighthouse. Hold W to cross 
 
 ## Battle royale
 
-Press **G**, select **Battle royale** and choose Easy (40 bots), Medium (60) or Hard (100). These counts exclude you. Everyone competes individually. Higher levels also increase bot speed, accuracy and damage. Hard BR opponents start with varying helmet and vest levels. They react more quickly, change direction more often, search near the last place they saw a rival and head for safety earlier. You keep your equipment, start with full health and get fresh loaded rounds. The first round takes a few seconds to prepare island routes. Dokk1 stays outside the flight path and landing area.
+Press **G**, select **Battle royale** and choose Easy (40 bots), Medium (60) or Hard (100). These counts exclude you. Everyone competes individually. Higher levels also increase bot speed, accuracy and damage. Hard BR opponents start with varying helmet and vest levels. They react more quickly, change direction more often, search near the last place they saw a rival and head for safety earlier. Every battle royale starts at 100 HP with a loaded Glock 9, two empty primary slots and no spare ammo, armour, pack, sights or medical supplies. Exploration gear stays separate. Winning, losing or leaving restores the exact loadout you had before the round, including partial magazines, attached sights and armour wear. Dokk1 stays outside the flight path and landing area.
 
 ### Repeat an opening
 
-Leave **Match code** empty for a new random round. Press **G** during a battle royale to see the eight-character code. Select **Reuse** after the match to fill in the code and restore the same difficulty. To share an opening, send the code, difficulty and game version under **P → General**. Try `D0C00123` on Hard. Match codes accept digits and letters A–F.
+Click **Rematch** on the result screen to play the same difficulty with a fresh layout. Leave **Match code** empty for a new random round. Press **G** during a battle royale to see the eight-character code. Select **Reuse** after the match to fill in the code and restore the same difficulty. To share an opening, send the code, difficulty and game version under **P → General**. Try `D0C00123` on Hard. Match codes accept digits and letters A–F.
 
-The code repeats the flight path, final circle, ground loot, bot landing sites and initial bot traits for the same version and difficulty. You still carry equipment between rounds. Player choices and later bot actions can change the outcome. The exploration map keeps its own ground items.
+The code repeats the flight path, final circle, ground loot, bot landing sites and initial bot traits for the same version and difficulty. Player choices and later bot actions can change the outcome. The exploration map keeps its own ground items.
 
 ### Plane and parachute
 
@@ -20,9 +20,13 @@ The plane crosses the island in 15 seconds. Open **M** to see its yellow flight 
 
 The yellow ring marks the assisted landing spot on a roof or open ground. The altitude readout shows the height remaining above that spot. You can steer until the last few metres. You can stop on the roof lip to look down. The game measures the drop from the surface you leave to the surface below, excluding the height of your jump. Drops up to 3 m are safe. In matches, drops over 3 m and under 5 m cost 1 HP for each 20 cm or part thereof beyond 3 m. A 4 m drop costs 5 HP. Exploration shows the potential loss and leaves health unchanged. On drops of 5 m or more the parachute opens automatically after your feet clear the edge and you start falling. A protected landing costs no HP. In enclosed gaps with no safe landing, you return to the last supported point. You can do this as many times as you like during a round. Watch for higher walls, skylights and vents. Bots continue to land at ground level. Freefall and parachuting use a chase camera. The game switches back to first person on landing. Opponents leave the same plane at staggered times and begin competing as they land. The ten-minute timer includes the flight.
 
-Each match lasts up to ten minutes of play. A round ends early if you are eliminated or become the last survivor. The game picks a new final point on reachable, open island ground for every round. The blue circle contracts in six phases. Each phase gives you 30 seconds to plan and 70 seconds of movement by the boundary. Damage outside the circle increases each phase. If multiple competitors survive at ten minutes, the one closest to the final point wins.
+Each match lasts up to ten minutes of play. A round ends early if you are eliminated or become the last survivor. The game picks a new final point on reachable, open island ground for every round. The blue circle contracts in six phases. Each phase gives you 30 seconds to plan and 70 seconds of movement by the boundary. The last circle closes faster at first, then slows near the final point. Damage outside the circle increases each phase. If multiple competitors survive at ten minutes, the one closest to the final point wins.
 
 Press **M** during battle royale for a paused map. The solid blue line shows the current safe area, the dashed white ring shows the next area and the green dot marks the final point. The minimap and compass also mark the direction to the point. You cannot teleport during a match. Bots follow the island paths to escape the shrinking zone and compete with one another. Only your eliminations count toward your score.
+
+### Bot patrols
+
+Watch ground-floor windows, courtyards and roofs as you explore the island in Battle Royale. After landing on the ground, opponents can head through entrances, ride one of the 16 zip lines, look for rivals on the roof and parachute back to a connected street. Each cable carries one rider at a time. Bots wait briefly for a free cable and change course if it stays busy. A closing circle takes priority over a new patrol. Bots still use dry routes across canals.
 
 ## Bot match
 
@@ -32,7 +36,15 @@ The game places the full group on connected ground between 28 and 200 metres fro
 
 Press G again to pause, resume or return to free exploration. Your gear carries over, including armor wear. Starting a new round refreshes your health and loaded rounds. Map travel and Home are disabled in a live round. You can still enter buildings, collect items and change your equipment.
 
+## Steadying the 4× scope
+
+While looking through a 4× scope with your feet on the ground or a roof, hold **Shift** to reduce breathing sway by 83% for up to five seconds. The bar below the reticle shows your reserve. Release early to save some. From empty, release the key and wait 3.2 seconds before trying again. A full refill takes eight seconds. Holding the key through exhaustion does not restart the effect. Rebinding Run changes the breath key too. Recoil and bullet drop are unchanged.
+
 ## Hits and recovery
+
+Watch for muzzle flashes to locate shooters. For 0.55 seconds after a shot, bots with a clear line of sight can spot the shooter up to 18 metres beyond their usual range. This applies to both you and rival bots.
+
+Through the 4× scope, watch for a small puff of dust and chips where a round lands. Metal and Dokk1 plates spark, glass scatters flecks and water splashes. These effects appear when the projectile arrives, so distant impacts take longer to see.
 
 A short blood effect marks the contact point. Eliminations show a banner just below the crosshair with the distance from the shot's origin, rounded to the nearest metre, and your total kills. Defeated opponents leave a marked loot crate at their last location in both modes. Stand near the crate and press **E** to open its contents, or open **Tab** within four metres. Crates appear first in Nearby. Take individual items or swap them with your gear. Leftovers stay in the crate until it is emptied or the match ends. The results panel shows elapsed time, kills, longest elimination and remaining health.
 
@@ -89,6 +101,8 @@ The lower-right HUD keeps all three slots in order. The gold key and white silho
 
 You start with a loaded Glock 9 game sidearm, two empty primary slots and no spare ammo. Look for the coloured markers on and beside the starting footbridge. Move close and press E when the pickup name appears. Each new session shuffles the primary choices and scatters additional pickups around the map.
 
+In battle royale, look for a cluster near the street end of each zip line. Use the line to descend from a roof. Ground items have space around doorways and boarding points. The generator checks for a connected spot within pickup range with a clear view of the item. Dropped gear and loot crates disappear with the round.
+
 - Gold marks a primary. The four AR choices are AK, M4, SCAR and Beryl. The two DMR choices are Mini-14 and SLR. Kar-89 is the sniper. Use any combination of two primaries, including two ARs. Press **E** to fill an empty slot. When both slots are full, the pickup replaces your active primary or the last primary selected while carrying the handgun. The replaced item drops with its loaded rounds. In the inventory you can choose the destination slot directly.
 - Teal and orange mark Light and Heavy ammo. Check the active pool in the bottom-right display. Both reserves stay with you when swapping. Weapon labels are for the game. The models, resource assignments and projectile tuning are fictional.
 - Blue marks a red dot or 4× scope. Free sights automatically fill available primary slots. Press **Tab** to find sights at the top of the backpack. **Equip 1** and **Equip 2** assign or transfer a sight without changing the item in your hands. **Remove** returns it to the backpack. You can also press **Q** to cycle the sight on the last selected primary. The 4× optic uses a separate camera for the lens. The surrounding scenery blurs as you aim. The lens, gloved hands, sight housing and HUD remain in focus. A slight breathing motion affects all aiming views and settles as you release aim.
@@ -125,6 +139,7 @@ Map point 09 looks up at Kampanilen. Its clocks show local Copenhagen time. Map 
 | --- | --- |
 | W A S D | Walk or swim |
 | Hold Shift while moving | Run or swim faster |
+| Hold Shift in the 4× scope | Steady aim for up to five seconds |
 | Left Ctrl | Toggle crouch |
 | X | Climb out of the water, climb a ledge or vault a low obstacle or broken window |
 | Space | Jump, jump through a broken window, exit the plane or deploy the parachute |
@@ -157,6 +172,10 @@ This prototype supports single-player exploration, ground-floor interiors, loot,
 ## Development
 
 - Run `npm ci` and `npm run build` with Node.js 24 to regenerate the standalone HTML from the included assets and map.
+- Run `npm run test:patrol` to check the zip lines, Nicolinehus route and occupancy rules. Run `npm run test:breath` to check the scope controls, recovery and key rebinding.
+- Run `npm run test:effects` to check muzzle flashes, bot sight lines, scoped impacts, water and training targets in Chrome.
+- Run `npm run test:fresh` for repeated wins, losses, exits, rematches, loadout restoration and classic bot matches.
+- Run `npm run test:landings` to check 30 match codes across ten street and roof starts. Add `-- --all` for all 16 zip-line roofs and nine street starts. Run `npm run test:pacing` for an accelerated simulation of ten matches per difficulty. Measurements go to `checks/landings.json` and `checks/pacing.json`. The pacing test restores health and moves to the final point after a minute so late phases can be compared.
 - Run `npm run test:session` to check repeated Hard starts, seeded layouts, traversal and accelerated rounds in the standalone game.
 - Run `npm run test:routes` to compare island routing with player collisions, or `node tools/context-test.mjs` to interrupt WebGL in a test browser and verify recovery.
 - Run `npm run benchmark -- local --minute` to save four 1080p reference views and timings under `checks/local`. Omit `--minute` to skip the one-minute Hard sample.

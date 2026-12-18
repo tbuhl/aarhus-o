@@ -60,6 +60,7 @@ export function insertion({player:p,valid,roofs,keys,cfg,game,audio,bots,create}
      const u=clamp(((q.x-a.x)*dx+(q.z-a.z)*dz)/(dx*dx+dz*dz)+(random()-.5)*.11,.03,.976)
      const start=along(u).clone()
      const chute=pool[i]??=fabrics[i%4].clone()
+     bot.canopy=chute
      group.add(chute)
      chute.visible=bot.mesh.visible=false
      bot.flight={exit:u*flightTime,start,chute,dive:6+random()*1.7,glide:10+random()*3}

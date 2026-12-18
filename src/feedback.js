@@ -69,7 +69,9 @@ export function feedback(trace){
    // The marker and inventory are immediately available. Reveal the case
    // as the fall finishes so the model never clips through the character.
    crate.visible=false
-   falls.push({bot,crate,t:0})
+   const p=bot.mesh.position
+   const below=bot.crateSite&&trace(p.clone().add(vec(0,.1,0)),vec(p.x,-2,p.z))
+   falls.push({bot,crate,t:0,start:p.y,floor:bot.crateSite?Math.min(p.y,below?.point.y??0):p.y})
  }
  function kill(distance,score,head){
    el('elimTitle').textContent=head?'Headshot elimination':'Elimination'
@@ -87,6 +89,7 @@ export function feedback(trace){
    }
    for(let i=falls.length-1;i>=0;i--){
      const f=falls[i];f.t+=dt
+     if(f.start>f.floor)f.bot.mesh.position.y=Math.max(f.floor,f.start-4.9*f.t*f.t)
      if(f.t>=1.55){
        f.bot.mesh.removeFromParent()
        f.crate.visible=true

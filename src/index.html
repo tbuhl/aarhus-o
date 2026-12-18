@@ -312,6 +312,11 @@ a:hover{text-decoration:underline}
 #boost{color:#ffd578;text-transform:uppercase;letter-spacing:1px;font-size:11px;margin:0 0 5px}
 #boost .meter{height:5px}
 #boostFill{transform-origin:left;background:#ffc653}
+#breathing{position:absolute;left:50%;top:74%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.35px;white-space:nowrap;padding:5px 12px;color:#e3edf2;background:linear-gradient(90deg,transparent,#081620c9 8% 92%,transparent);pointer-events:none}
+#breathing kbd{font-size:11px;padding:2px 6px}
+#breathing .meter{width:clamp(48px,8vw,108px);height:4px;margin:0;background:#ffffff42}
+#lungFill{background:#83eed7;transform-origin:left}
+#breathing.empty #lungFill{background:var(--accent)}
 #boostTime{min-width:32px;text-align:right}
 #received{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);background:#20191cd9;padding:5px 9px;white-space:nowrap;margin:0 0 4px}
 .inFlight #health{display:none}
@@ -345,6 +350,7 @@ a:hover{text-decoration:underline}
  <div id="confirmHit">×</div>
  <button id="modeButton"><span id="matchTitle">Game modes</span><kbd data-key="mode">G</kbd></button>
  <div id="roundHud" hidden><div id="roundText"></div><div id="zoneHud" hidden><div id="zonePhase"></div><div id="zoneTimer"></div><div id="zoneGuide"></div></div><div id="roundTip" hidden></div><div id="quickHeal" hidden></div></div>
+ <div id="breathing" hidden><kbd data-key="run">Shift</kbd><span id="breathAction">Hold breath</span><div class="meter"><i id="lungFill"></i></div></div>
  <div id="health" hidden>
    <div id="received" hidden></div>
    <div id="boost" hidden><span>Boost</span><div class="meter"><i id="boostFill"></i></div><b id="boostTime"></b></div>

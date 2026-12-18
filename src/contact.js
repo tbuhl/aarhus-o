@@ -26,19 +26,19 @@ export function contact(water,trees){
  const identity=new T.Matrix4(),matrix=new T.Matrix4()
  scene.traverse(m=>{
    if(!m.isMesh||m===water||!m.visible||(m.material.transparent&&!m.userData.solidGlass)||m.isInstancedMesh&&!m.count)return
-   const g=m.geometry
+   const g=m.geometry,metal=m.material.metalness>=.18
    if(m.isInstancedMesh||!m.matrixWorld.equals(identity)){
      if(!g.boundingBox)g.computeBoundingBox()
      for(let j=0;j<(m.isInstancedMesh?m.count:1);j++){
        if(m.isInstancedMesh){m.getMatrixAt(j,matrix);matrix.premultiply(m.matrixWorld)}
        else matrix.copy(m.matrixWorld)
        box.copy(g.boundingBox).applyMatrix4(matrix)
-       if(box.getSize(a).lengthSq()>.0004)put({g,matrix:matrix.clone(),instance:j})
+       if(box.getSize(a).lengthSq()>.0004)put({g,metal,matrix:matrix.clone(),instance:j})
      }
    }else{
      const n=g.index?.count??g.attributes.position.count
      for(let i=0;i<n;i+=3){
-       const face={g,i};corners(face)
+       const face={g,i,metal};corners(face)
        box.makeEmpty().expandByPoint(a).expandByPoint(b).expandByPoint(c)
        put(face)
      }
@@ -56,7 +56,7 @@ export function contact(water,trees){
  return function trace(start,end){
    visit++
    ray.origin.copy(start);ray.direction.subVectors(end,start)
-   let limit=ray.direction.length(),found=false,pane=0
+   let limit=ray.direction.length(),found=false,pane=0,metal=false
    if(!limit)return null
    ray.direction.normalize()
    const x0=cell(Math.min(start.x,end.x)),x1=cell(Math.max(start.x,end.x))
@@ -74,7 +74,7 @@ export function contact(water,trees){
          for(const r of results)if(r.distance<=limit){
            const id=o.g.userData.carPane?.(o.instance,r.faceIndex)??0
            if(id<0)continue
-           pane=id;limit=r.distance;point.copy(r.point)
+           metal=o.metal;pane=id;limit=r.distance;point.copy(r.point)
            normal.copy(r.face.normal).applyNormalMatrix(normalMatrix.getNormalMatrix(o.matrix));found=true
          }
        }else{
@@ -84,13 +84,13 @@ export function contact(water,trees){
          if(d>limit)continue
          const id=o.g.userData.paneAt?.(o.i,hit,a,b,c)??0
          if(id<0)continue
-         pane=id;limit=d;point.copy(hit);T.Triangle.getNormal(a,b,c,normal);found=true
+         metal=o.metal;pane=id;limit=d;point.copy(hit);T.Triangle.getNormal(a,b,c,normal);found=true
        }
      }
    }
    if(!found)return null
    if(normal.dot(ray.direction)>0)normal.negate()
-   return {point:point.clone(),normal:normal.clone(),pane}
+   return {point:point.clone(),normal:normal.clone(),pane,metal}
  }
 }
 const normalMatrix=new T.Matrix3()
@@ -118,7 +118,7 @@ export function impacts(){
  marks.frustumCulled=false;marks.count=0;marks.renderOrder=2;scene.add(marks)
  const dummy=new T.Object3D(),axis=vec(0,0,1)
  let serial=0
- return {marks,add({point,normal}){
+ return {marks,clear(){serial=marks.count=0},add({point,normal}){
    dummy.position.copy(point).addScaledVector(normal,.002)
    dummy.quaternion.setFromUnitVectors(axis,normal);dummy.rotateZ(Math.random()*6.28)
    dummy.scale.setScalar(.095+Math.random()*.048);dummy.updateMatrix()
